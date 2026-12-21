@@ -1,0 +1,153 @@
+/* @thc/ui tokens — @hh/brand light pairings + Tokyo Night dark, zero hard shadows */
+
+:root {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", monospace;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --ease-snappy: cubic-bezier(0.2, 0.85, 0.25, 1);
+  --dur-press: 120ms;
+  --dur-ui: 160ms;
+}
+
+/* Tokyo Night (Dark) */
+[data-theme="tokyo-night"] {
+  color-scheme: dark;
+  --bg: #16161e;
+  --bg-subtle: #1a1b26;
+  --card: #1f2335;
+  --card-elev: #24283b;
+  --popover: #292e42;
+  --fg: #c0caf5;
+  --fg-strong: #e2e8ff;
+  --fg-dim: #9aa5ce;
+  --fg-faint: #7882b0;
+  --brand: #7aa2f7;
+  --brand-hover: #89b4fa;
+  --brand-text: #89b4fa;
+  --on-brand: #131520;
+  --wash: rgba(122, 162, 247, 0.12);
+  --wash-strong: rgba(122, 162, 247, 0.22);
+  --line: rgba(192, 202, 245, 0.09);
+  --line-strong: rgba(192, 202, 245, 0.17);
+  --focus: #7dcfff;
+  --need: #ff9e64;
+  --need-bg: rgba(255, 158, 100, 0.15);
+  --success: #9ece6a;
+  --success-bg: rgba(158, 206, 106, 0.14);
+  --warning: #e0af68;
+  --warning-bg: rgba(224, 175, 104, 0.15);
+  --danger: #f7768e;
+  --danger-bg: rgba(247, 118, 142, 0.14);
+  --purple: #bb9af7;
+  --purple-bg: rgba(187, 154, 247, 0.14);
+  --sh-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 2px 8px rgba(0, 0, 0, 0.22);
+  --sh-float: 0 20px 48px -10px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(192, 202, 245, 0.14);
+}
+
+/* @hh/brand — Porcelain + Navy */
+[data-theme="hh-navy"] {
+  color-scheme: light;
+  --bg: oklch(0.972 0.004 250);
+  --bg-subtle: oklch(0.952 0.006 250);
+  --card: oklch(0.996 0.002 250);
+  --card-elev: oklch(1 0 0);
+  --popover: oklch(1 0 0);
+  --fg: oklch(0.28 0.055 262);
+  --fg-strong: oklch(0.20 0.06 262);
+  --fg-dim: oklch(0.47 0.04 262);
+  --fg-faint: oklch(0.58 0.028 260);
+  --brand: oklch(0.36 0.09 262);
+  --brand-hover: oklch(0.31 0.09 262);
+  --brand-text: oklch(0.34 0.095 262);
+  --on-brand: oklch(0.985 0.004 250);
+  --wash: color-mix(in oklch, oklch(0.36 0.09 262) 8%, oklch(0.955 0.004 250));
+  --wash-strong: color-mix(in oklch, oklch(0.36 0.09 262) 15%, oklch(0.955 0.004 250));
+  --line: color-mix(in oklch, oklch(0.30 0.06 262) 10%, transparent);
+  --line-strong: color-mix(in oklch, oklch(0.30 0.06 262) 20%, transparent);
+  --focus: oklch(0.46 0.11 262);
+  --need: #e06d2b;
+  --need-bg: rgba(224, 109, 43, 0.11);
+  --success: oklch(0.43 0.095 152);
+  --success-bg: oklch(0.945 0.028 152);
+  --warning: oklch(0.49 0.115 72);
+  --warning-bg: oklch(0.955 0.036 78);
+  --danger: oklch(0.47 0.165 24);
+  --danger-bg: oklch(0.95 0.032 24);
+  --purple: oklch(0.45 0.115 310);
+  --purple-bg: oklch(0.95 0.024 310);
+  --sh-card: 0 1px 2px oklch(0.24 0.04 262 / 0.05);
+  --sh-float: 0 16px 40px -8px oklch(0.24 0.05 262 / 0.18), 0 0 0 1px color-mix(in oklch, oklch(0.30 0.06 262) 16%, transparent);
+}
+
+/* @hh/brand — Linen + Bottle Green */
+[data-theme="hh-bottle"] {
+  color-scheme: light;
+  --bg: oklch(0.955 0.012 85);
+  --bg-subtle: oklch(0.936 0.014 85);
+  --card: oklch(0.990 0.006 85);
+  --card-elev: oklch(0.996 0.004 85);
+  --popover: oklch(0.998 0.004 85);
+  --fg: oklch(0.27 0.045 162);
+  --fg-strong: oklch(0.21 0.048 162);
+  --fg-dim: oklch(0.47 0.032 155);
+  --fg-faint: oklch(0.58 0.022 145);
+  --brand: oklch(0.42 0.08 165);
+  --brand-hover: oklch(0.37 0.08 165);
+  --brand-text: oklch(0.40 0.08 165);
+  --on-brand: oklch(0.985 0.008 85);
+  --wash: color-mix(in oklch, oklch(0.42 0.08 165) 8%, oklch(0.935 0.012 85));
+  --wash-strong: color-mix(in oklch, oklch(0.42 0.08 165) 14%, oklch(0.935 0.012 85));
+  --line: color-mix(in oklch, oklch(0.30 0.05 165) 11%, transparent);
+  --line-strong: color-mix(in oklch, oklch(0.30 0.05 165) 22%, transparent);
+  --focus: oklch(0.46 0.095 165);
+  --need: #d46528;
+  --need-bg: rgba(212, 101, 40, 0.12);
+  --success: oklch(0.43 0.09 152);
+  --success-bg: oklch(0.94 0.028 152);
+  --warning: oklch(0.50 0.115 68);
+  --warning-bg: oklch(0.95 0.036 76);
+  --danger: oklch(0.48 0.155 24);
+  --danger-bg: oklch(0.945 0.032 24);
+  --purple: oklch(0.46 0.10 315);
+  --purple-bg: oklch(0.945 0.024 315);
+  --sh-card: 0 1px 2px oklch(0.25 0.03 150 / 0.05);
+  --sh-float: 0 16px 40px -8px oklch(0.24 0.04 155 / 0.18), 0 0 0 1px color-mix(in oklch, oklch(0.30 0.05 165) 16%, transparent);
+}
+
+/* @hh/brand — Antique + Tequila */
+[data-theme="hh-tequila"] {
+  color-scheme: light;
+  --bg: oklch(0.945 0.020 78);
+  --bg-subtle: oklch(0.922 0.024 76);
+  --card: oklch(0.988 0.009 82);
+  --card-elev: oklch(0.995 0.006 82);
+  --popover: oklch(0.996 0.006 82);
+  --fg: oklch(0.29 0.07 32);
+  --fg-strong: oklch(0.23 0.075 30);
+  --fg-dim: oklch(0.49 0.065 36);
+  --fg-faint: oklch(0.60 0.04 42);
+  --brand: oklch(0.53 0.18 33);
+  --brand-hover: oklch(0.48 0.18 33);
+  --brand-text: oklch(0.48 0.165 33);
+  --on-brand: oklch(0.988 0.008 82);
+  --wash: color-mix(in oklch, oklch(0.53 0.18 33) 8%, oklch(0.925 0.022 78));
+  --wash-strong: color-mix(in oklch, oklch(0.53 0.18 33) 14%, oklch(0.925 0.022 78));
+  --line: color-mix(in oklch, oklch(0.35 0.08 33) 12%, transparent);
+  --line-strong: color-mix(in oklch, oklch(0.35 0.08 33) 24%, transparent);
+  --focus: oklch(0.55 0.18 33);
+  --need: #c9521e;
+  --need-bg: rgba(201, 82, 30, 0.12);
+  --success: oklch(0.45 0.095 150);
+  --success-bg: oklch(0.94 0.028 150);
+  --warning: oklch(0.50 0.11 68);
+  --warning-bg: oklch(0.95 0.036 76);
+  --danger: oklch(0.47 0.18 22);
+  --danger-bg: oklch(0.945 0.035 22);
+  --purple: oklch(0.46 0.115 318);
+  --purple-bg: oklch(0.945 0.026 318);
+  --sh-card: 0 1px 2px oklch(0.32 0.06 33 / 0.06);
+  --sh-float: 0 16px 40px -8px oklch(0.30 0.08 33 / 0.18), 0 0 0 1px color-mix(in oklch, oklch(0.35 0.08 33) 18%, transparent);
+}

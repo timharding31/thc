@@ -1,0 +1,15 @@
+{
+  "name": "THC — Tim's Hermes Client",
+  "short_name": "THC",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#16161e",
+  "theme_color": "#16161e",
+  "icons": [
+    {
+      "src": "/avatars/hermes-blue.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

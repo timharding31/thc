@@ -1,0 +1,15 @@
+@import "tailwindcss";
+@source "../../../packages/ui/src";
+@import "@thc/ui/tokens.css";
+
+body {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

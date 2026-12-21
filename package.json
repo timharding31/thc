@@ -1,0 +1,16 @@
+{
+  "name": "thc",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tim's Hermes Client — mobile-first PWA with Base UI, declarative Gen-UI, and Decision Inbox",
+  "type": "module",
+  "scripts": {
+    "dev:api": "pnpm --filter @thc/api dev",
+    "dev:web": "pnpm --filter @thc/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}
