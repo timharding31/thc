@@ -1,4 +1,4 @@
-import { useRef, type InputHTMLAttributes, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react"
+import { useLayoutEffect, useRef, type InputHTMLAttributes, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react"
 
 // 16px on touch screens, or iOS zooms the page on focus.
 const FIELD =
@@ -47,7 +47,12 @@ export function GrowingTextarea({
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ghost?: string; ghostActive?: boolean; ref?: Ref<HTMLTextAreaElement> }) {
   const mirror = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLTextAreaElement>(null)
   const text = typeof value === "string" ? value : ""
+  // The mirror mounts at the top, but the textarea may already be scrolled.
+  useLayoutEffect(() => {
+    if (mirror.current && box.current) mirror.current.scrollTop = box.current.scrollTop
+  }, [ghost])
   return (
     <div className={`relative grid w-full min-w-0 ${className}`}>
       {ghost && (
@@ -61,7 +66,10 @@ export function GrowingTextarea({
         </div>
       )}
       <textarea
-        ref={node => assignRef(ref, node)}
+        ref={node => {
+          box.current = node
+          assignRef(ref, node)
+        }}
         rows={1}
         value={value}
         className="col-start-1 row-start-1 field-sizing-content max-h-[40dvh] w-full resize-none bg-transparent py-1 text-[15px] leading-6 text-strong outline-none placeholder:text-faint pointer-coarse:text-base"

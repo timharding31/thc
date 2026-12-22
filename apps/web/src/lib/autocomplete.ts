@@ -27,6 +27,8 @@ export function classifySwipe(dx: number, dy: number, threshold = 36): "accept" 
 
 const DEBOUNCE_MS = 280
 const MIN_CHARS = 3
+/** The API rejects longer drafts. */
+const MAX_CHARS = 2000
 
 export function useAutocomplete({
   value,
@@ -52,7 +54,7 @@ export function useAutocomplete({
   }, [value])
 
   useEffect(() => {
-    if (!enabled || !active || ghost || dismissed === value || value.trim().length < MIN_CHARS || value.endsWith("\n")) return
+    if (!enabled || !active || ghost || dismissed === value || value.trim().length < MIN_CHARS || value.length > MAX_CHARS || value.endsWith("\n")) return
     const controller = new AbortController()
     const timer = setTimeout(() => {
       void api
