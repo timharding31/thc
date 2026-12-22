@@ -105,8 +105,9 @@ export function Shell({ onSearch }: { onSearch: () => void }) {
     if (done.size) void closeNotifications(n => n.itemId !== undefined && done.has(n.itemId)).catch(err => console.warn("close notifications failed", err))
   }, [items])
 
+  // Not h-dvh: in the installed Android app, Chrome counts the status bar in it, which hides the bottom of the page.
   return (
-    <div className="flex h-dvh">
+    <div className="flex h-full">
       <Sidebar onSearch={onSearch} />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1">
