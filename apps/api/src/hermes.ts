@@ -40,6 +40,31 @@ export interface HermesRun {
   error?: string
 }
 
+interface HermesJob {
+  id: string
+  name: string
+  prompt: string | null
+  schedule_display: string
+  enabled: boolean
+  state: string
+  next_run_at: string | null
+  last_run_at: string | null
+  last_error: string | null
+  live_execution: unknown
+}
+
+export interface Job {
+  id: string
+  name: string
+  prompt: string
+  schedule: string
+  status: "active" | "paused" | "finished"
+  running: boolean
+  nextRunAt: string | null
+  lastRunAt: string | null
+  lastError: string | null
+}
+
 export interface ModelProvider {
   slug: string
   name: string
@@ -90,7 +115,25 @@ export function createHermes(config: Pick<Config, "hermesUrl" | "hermesKey">) {
   const s = (id: string) => `/api/sessions/${encodeURIComponent(id)}`
   const r = (id: string) => `/v1/runs/${encodeURIComponent(id)}`
 
+  const job = (id: string) => `/api/jobs/${encodeURIComponent(id)}`
+
   return {
+    async jobs(): Promise<Job[]> {
+      const { jobs } = await json<{ jobs: HermesJob[] }>("GET", "/api/jobs?include_disabled=true")
+      return jobs.map(j => ({
+        id: j.id,
+        name: j.name,
+        prompt: j.prompt ?? "",
+        schedule: j.schedule_display,
+        status: j.state === "paused" ? "paused" : j.enabled ? "active" : "finished",
+        running: Boolean(j.live_execution),
+        nextRunAt: j.next_run_at,
+        lastRunAt: j.last_run_at,
+        lastError: j.last_error,
+      }))
+    },
+    updateJob: (id: string, body: { name?: string; schedule?: string; prompt?: string }) => json<unknown>("PATCH", job(id), body),
+    jobAction: (id: string, action: "pause" | "resume" | "run") => json<unknown>("POST", `${job(id)}/${action}`),
     async healthy(): Promise<boolean> {
       try {
         return (await raw("/health", { signal: AbortSignal.timeout(2000) })).ok

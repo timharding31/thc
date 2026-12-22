@@ -1,9 +1,9 @@
 import { Button } from "@thc/ui"
 import { Check, Copy, FileText } from "lucide-react"
-import { memo, useRef, useState, type ReactNode } from "react"
+import { Fragment, memo, useRef, useState, type ReactNode } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
-import { splitMedia } from "../lib/transcript"
+import { splitBlocks, splitMedia } from "../lib/transcript"
 
 function CodeBlock({ children }: { children?: ReactNode }) {
   const ref = useRef<HTMLPreElement>(null)
@@ -93,6 +93,11 @@ export function Media({ path }: { path: string }) {
   return <a href={url} target="_blank" rel="noreferrer" className={`${FILE} hover:bg-wash`}>{label}</a>
 }
 
+const PLUGINS = [remarkGfm]
+const Block = memo(function Block({ text }: { text: string }) {
+  return <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>{text}</ReactMarkdown>
+})
+
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="space-y-3 text-reading leading-6.5 break-words">
@@ -100,9 +105,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
         part.kind === "media" ? (
           <Media key={i} path={part.path} />
         ) : (
-          <ReactMarkdown key={i} remarkPlugins={[remarkGfm]} components={COMPONENTS}>
-            {part.text}
-          </ReactMarkdown>
+          <Fragment key={i}>{splitBlocks(part.text).map((block, j) => <Block key={j} text={block} />)}</Fragment>
         ),
       )}
     </div>

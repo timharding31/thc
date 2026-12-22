@@ -210,3 +210,30 @@ export function splitMedia(text: string): ({ kind: "markdown"; text: string } | 
   flush()
   return out
 }
+
+/**
+ * Cuts markdown where a new top-level paragraph or heading starts, so a streamed reply re-parses only its last block.
+ * Lists, quotes, tables, HTML and indented lines are never cut from what precedes them.
+ */
+export function splitBlocks(markdown: string): string[] {
+  // Link references and footnotes apply to the whole text.
+  if (/^ {0,3}\[[^\]]+\]:/m.test(markdown)) return [markdown]
+  const blocks: string[] = []
+  let start = 0
+  let at = 0
+  let fence = ""
+  let blank = false
+  for (const line of markdown.split("\n")) {
+    const mark = /^\s*(?:(?:[-*+]|\d+[.)])\s+|>\s?)*(`{3,}|~{3,})(.*)$/.exec(line)
+    if (!fence && blank && at > start && (/^[\p{L}"'([]/u.test(line) || /^(#{1,6} |\*\*|`[^`])/.test(line))) {
+      blocks.push(markdown.slice(start, at))
+      start = at
+    }
+    if (mark && !fence) fence = mark[1]
+    else if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = ""
+    blank = !line.trim()
+    at += line.length + 1
+  }
+  blocks.push(markdown.slice(start))
+  return blocks
+}

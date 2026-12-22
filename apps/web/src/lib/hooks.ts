@@ -9,6 +9,7 @@ export const keys = {
   threads: ["threads"] as const,
   thread: (id: string) => ["thread", id] as const,
   inbox: ["inbox"] as const,
+  jobs: ["jobs"] as const,
   memory: ["memory"] as const,
   models: ["models"] as const,
 }

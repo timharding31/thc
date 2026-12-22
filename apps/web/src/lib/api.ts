@@ -65,6 +65,19 @@ export interface InboxItem {
   runId: string | null
 }
 
+export interface Job {
+  id: string
+  name: string
+  prompt: string
+  schedule: string
+  status: "active" | "paused" | "finished"
+  running: boolean
+  nextRunAt: string | null
+  lastRunAt: string | null
+  lastError: string | null
+}
+export type JobPatch = Partial<Pick<Job, "name" | "schedule" | "prompt">>
+
 export interface CanvasRef {
   sessionId: string
   canvasId: string
@@ -141,6 +154,9 @@ export const api = {
   discussIdea: async (id: string, personaId: string) =>
     (await request<{ thread: Thread }>("POST", `/inbox/${encodeURIComponent(id)}/discuss`, { personaId })).thread,
   resolveInbox: (id: string) => request("POST", `/inbox/${encodeURIComponent(id)}/resolve`),
+  jobs: async () => (await request<{ jobs: Job[] }>("GET", "/jobs")).jobs,
+  updateJob: (id: string, patch: JobPatch) => request("PATCH", `/jobs/${encodeURIComponent(id)}`, patch),
+  jobAction: (id: string, action: "pause" | "resume" | "run") => request("POST", `/jobs/${encodeURIComponent(id)}/${action}`),
   memory: (target: MemoryTarget) => request<MemoryDoc>("GET", `/memory/${target}`),
   saveMemory: (target: MemoryTarget, entries: string[], version: string) => request<MemoryDoc>("PUT", `/memory/${target}`, { entries, version }),
   subscribe: (sub: PushSubscriptionJSON) => request("POST", "/push/subscribe", sub),
