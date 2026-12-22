@@ -1,7 +1,6 @@
 import { parseCanvas } from "@thc/gen-ui/canvas"
 import { parseSpec } from "@thc/gen-ui/catalog"
 import { CANVAS_TOOL, decodeMessage, RENDER_TOOL, resolveToolCall, type TranscriptRow, type UserAction } from "@thc/gen-ui/protocol"
-
 import type { FinishedRun } from "./api"
 
 /** What the thread draws. Saved rows and live run events both reduce to this. */
@@ -176,9 +175,13 @@ export function reduceLive(state: LiveRun, e: RunEvent): LiveRun {
   return next
 }
 
+/** True for a user row that can be the message that started the run. */
+const mayStart = (row: TranscriptRow, run: { input: string; startedAt: number }) =>
+  row.role === "user" && row.content === run.input && row.timestamp >= run.startedAt - 10
+
 /** Splits off the rows a live run has already saved, because its event stream draws them. */
 export function rowsBeforeRun(rows: TranscriptRow[], run: { input: string; startedAt: number }): { rows: TranscriptRow[]; saved: boolean } {
-  const at = rows.findLastIndex(r => r.role === "user" && r.content === run.input && r.timestamp >= run.startedAt - 10)
+  const at = rows.findLastIndex(r => mayStart(r, run))
   return at < 0 ? { rows, saved: false } : { rows: rows.slice(0, at + 1), saved: true }
 }
 
@@ -195,7 +198,7 @@ export function turnUsage(rows: TranscriptRow[], turns: Turn[], runs: FinishedRu
   const usage = new Map<string, Usage>()
   const taken = new Set<number>()
   for (const run of runs) {
-    const row = rows.find(r => r.role === "user" && r.content === run.input && r.timestamp >= run.startedAt - 10 && !taken.has(r.id))
+    const row = rows.find(r => mayStart(r, run) && !taken.has(r.id))
     if (!row) continue
     taken.add(row.id)
     const at = turns.findIndex(t => t.key === `r${row.id}`)
