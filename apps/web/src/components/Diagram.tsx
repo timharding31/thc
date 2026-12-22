@@ -55,6 +55,7 @@ function themeVariables(el: HTMLElement) {
 }
 
 async function draw(id: string, source: string, el: HTMLElement) {
+  // oxlint-disable-next-line no-restricted-imports -- the one lazy import that the rule points to
   const { default: mermaid } = await import("mermaid")
   const { svg, width } = await mermaid.render(id, source, {
     config: {

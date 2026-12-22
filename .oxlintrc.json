@@ -29,6 +29,17 @@
     "jsx-a11y/prefer-tag-over-role": "off",
     "react/exhaustive-deps": "error",
     "react/rules-of-hooks": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "mermaid",
+            "message": "Use the Diagram component. It loads mermaid with import(), which keeps it out of the main bundle."
+          }
+        ]
+      }
+    ],
     "shadcn/no-restyle": [
       "error",
       {
