@@ -31,14 +31,21 @@ interface HermesData {
   /** Approval answers that arrived, refused ones included. */
   answers: { runId: string; body: unknown }[]
   refuseAnswers: boolean
+  /** Messages that arrived. Each one starts a run that has already ended. */
+  inputs: string[]
 }
 
 /** The Hermes routes that the scenarios need. Any other route answers 404. */
 function hermesRoutes(data: HermesData) {
-  const { sessions, messages, runs, answers } = data
+  const { sessions, messages, runs, answers, inputs } = data
   return new Hono()
     .get("/health", c => c.json({ status: "ok" }))
     .get("/api/sessions", c => c.json({ data: [...sessions.values()].filter(s => s.source === c.req.query("source") && !s.archived) }))
+    .post("/api/sessions", c => {
+      const made = session(`new${sessions.size}`)
+      sessions.set(made.id, made)
+      return c.json({ session: made })
+    })
     .get("/api/sessions/:id", c => {
       const found = sessions.get(c.req.param("id"))
       return found ? c.json({ session: found }) : c.json({ error: "Session not found" }, 404)
@@ -48,6 +55,12 @@ function hermesRoutes(data: HermesData) {
       return found ? c.json({ session: Object.assign(found, await c.req.json()) }) : c.json({ error: "Session not found" }, 404)
     })
     .get("/api/sessions/:id/messages", c => c.json({ data: messages.get(c.req.param("id")) ?? [] }))
+    .post("/v1/runs", async c => {
+      const { input } = (await c.req.json()) as { input: string }
+      const run = { run_id: `run${inputs.push(input)}`, status: "completed" }
+      runs.set(run.run_id, run)
+      return c.json(run)
+    })
     .get("/v1/runs/:id", c => {
       const found = runs.get(c.req.param("id"))
       return found ? c.json(found) : c.json({ error: "Run not found" }, 404)
@@ -71,12 +84,12 @@ async function listen(server: ServerType): Promise<string> {
 }
 
 /** Starts the built app against a made-up Hermes and opens an empty Chrome page. Everything closes when the test ends. */
-export async function openSmoke() {
-  const hermes: HermesData = { sessions: new Map(), messages: new Map(), runs: new Map(), answers: [], refuseAnswers: false }
+export async function openSmoke({ uploadDir = "" } = {}) {
+  const hermes: HermesData = { sessions: new Map(), messages: new Map(), runs: new Map(), answers: [], refuseAnswers: false, inputs: [] }
   const hermesUrl = await listen(serve({ fetch: hermesRoutes(hermes).fetch, port: 0, hostname: "127.0.0.1" }))
   const config: Config = {
     port: 0, host: "127.0.0.1", hermesUrl, hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [], devNoAuth: true,
-    dbPath: ":memory:", memoryDir: "", mediaRoots: [], uploadDir: "", webDist: fileURLToPath(new URL("../dist", import.meta.url)),
+    dbPath: ":memory:", memoryDir: "", mediaRoots: [], uploadDir, webDist: fileURLToPath(new URL("../dist", import.meta.url)),
     pushContact: "https://example.com", complete: null,
   }
   const db = openDb(config.dbPath)

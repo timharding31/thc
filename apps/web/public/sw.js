@@ -1,5 +1,7 @@
-// Push notifications, plus an offline copy of the app shell. API responses are never cached.
+// Push notifications, content from the share sheet, and an offline copy of the app shell. API responses are never cached.
 const SHELL = "thc-shell-v1"
+// src/lib/share.ts reads this cache and empties it.
+const SHARE = "thc-share"
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(SHELL).then(c => c.add("/")).then(() => self.skipWaiting()))
@@ -9,14 +11,30 @@ self.addEventListener("activate", event => {
   event.waitUntil(
     caches
       .keys()
-      .then(keys => Promise.all(keys.filter(k => k !== SHELL).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== SHELL && k !== SHARE).map(k => caches.delete(k))))
       .then(() => self.clients.claim()),
   )
 })
 
+/** Keeps the shared content for Home to read. Any website can post here, so nothing goes to the server. */
+async function keepShare(request) {
+  try {
+    const form = await request.formData()
+    const cache = await caches.open(SHARE)
+    await cache.put(`/share/${crypto.randomUUID()}`, new Response(form))
+    return Response.redirect("/?share=kept", 303)
+  } catch {
+    return Response.redirect("/?share=failed", 303)
+  }
+}
+
 self.addEventListener("fetch", event => {
   const { request } = event
   const url = new URL(request.url)
+  if (request.method === "POST" && url.origin === location.origin && url.pathname === "/share") {
+    event.respondWith(keepShare(request))
+    return
+  }
   if (request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return
   if (request.mode === "navigate") {
     event.respondWith(

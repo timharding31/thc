@@ -56,6 +56,8 @@ tailscale serve --bg --https=443 http://127.0.0.1:4101
 
 Installing the app and push notifications both need HTTPS.
 
+The installed app is in Android's share sheet; it can take a day to pick up a new manifest, and reinstalling is faster.
+
 ## Connect Hermes
 
 Put `API_SERVER_KEY`, `THC_WEBHOOK_SECRET` and `THC_MCP_TOKEN` in Hermes' `.env`, add this to its `config.yaml`, and restart it:

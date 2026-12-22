@@ -8,10 +8,23 @@ import { useBootstrap, useMedia } from "../lib/hooks"
 import { ErrorNote } from "./Bits"
 
 const NO_CONTEXT: ContextMessage[] = []
+const NO_FILES: File[] = []
 
 function assignRef<T>(ref: Ref<T> | undefined, node: T | null) {
   if (typeof ref === "function") ref(node)
   else if (ref) ref.current = node
+}
+
+function Attachment({ name, disabled = false, onRemove }: { name: string; disabled?: boolean; onRemove: () => void }) {
+  return (
+    <li className="flex max-w-full items-center gap-1.5 rounded-full border border-line-strong bg-card pl-3 text-compact text-strong">
+      <FileText className="size-3.5 shrink-0 text-dim" />
+      <span className="truncate">{name}</span>
+      <Button size="icon" shape="pill" variant="ghost" aria-label={`Remove ${name}`} disabled={disabled} className="size-7!" onClick={onRemove}>
+        <X className="size-3.5" />
+      </Button>
+    </li>
+  )
 }
 
 export function Composer({
@@ -24,6 +37,8 @@ export function Composer({
   canSendEmpty = false,
   context = NO_CONTEXT,
   personaName,
+  held = NO_FILES,
+  onRemoveHeld,
   ref,
 }: {
   value: string
@@ -37,6 +52,9 @@ export function Composer({
   canSendEmpty?: boolean
   context?: ContextMessage[]
   personaName?: string
+  /** Files that are not uploaded yet. The parent uploads them when the user sends, and sets `disabled` meanwhile. */
+  held?: File[]
+  onRemoveHeld?: (file: File) => void
   ref?: Ref<HTMLTextAreaElement>
 }) {
   const touch = useMedia("(pointer: coarse)")
@@ -86,7 +104,8 @@ export function Composer({
     })
   }
 
-  const ready = !disabled && !upload.isPending && (Boolean(value.trim()) || files.length > 0 || canSendEmpty)
+  const ready = !disabled && !upload.isPending && (Boolean(value.trim()) || files.length > 0 || held.length > 0 || canSendEmpty)
+  const sendingHeld = disabled && held.length > 0
   const send = () => {
     clear()
     onSend([value.trim(), ...files.map(f => `MEDIA:${f.path}`)].filter(Boolean).join("\n"))
@@ -96,18 +115,11 @@ export function Composer({
   return (
     <>
       {upload.error && <div className="mb-2"><ErrorNote error={upload.error} /></div>}
-      {(files.length > 0 || upload.isPending) && (
+      {(files.length > 0 || held.length > 0 || upload.isPending) && (
         <ul aria-label="Attachments" className="mb-2 flex flex-wrap gap-1.5">
-          {files.map(f => (
-            <li key={f.path} className="flex max-w-full items-center gap-1.5 rounded-full border border-line-strong bg-card pl-3 text-compact text-strong">
-              <FileText className="size-3.5 shrink-0 text-dim" />
-              <span className="truncate">{f.name}</span>
-              <Button size="icon" shape="pill" variant="ghost" aria-label={`Remove ${f.name}`} className="size-7!" onClick={() => setFiles(files.filter(x => x !== f))}>
-                <X className="size-3.5" />
-              </Button>
-            </li>
-          ))}
-          {upload.isPending && <li role="status" className="animate-pulse px-2 py-1 text-compact text-dim">Uploading</li>}
+          {files.map(f => <Attachment key={f.path} name={f.name} onRemove={() => setFiles(files.filter(x => x !== f))} />)}
+          {held.map((f, i) => <Attachment key={i} name={f.name} disabled={disabled} onRemove={() => onRemoveHeld?.(f)} />)}
+          {(upload.isPending || sendingHeld) && <li role="status" className="animate-pulse px-2 py-1 text-compact text-dim">Uploading</li>}
         </ul>
       )}
       <form
@@ -172,6 +184,8 @@ export function Composer({
             assignRef(ref, node)
           }}
           value={value}
+          // Uploads take a while, and text typed meanwhile would be lost when the message goes out.
+          readOnly={sendingHeld}
           ghost={ghost}
           ghostActive={swiping}
           aria-label={placeholder}
