@@ -129,7 +129,7 @@ export function ThreadPage({ id }: { id: string }) {
   const updatedAt = data?.thread.updatedAt
   useEffect(() => {
     const seen = () => {
-      if (updatedAt && !document.hidden) void api.seen(id).catch(() => {})
+      if (updatedAt && !document.hidden) void api.seen(id).catch(err => console.warn("mark seen failed", err))
     }
     seen()
     document.addEventListener("visibilitychange", seen)

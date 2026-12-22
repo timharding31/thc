@@ -76,7 +76,7 @@ beforeEach(() => {
     dbPath: ":memory:", memoryDir: path.join(dir, "memories"), mediaRoots: [path.join(dir, "media")], webDist: dir, pushContact: "https://example.com",
   }
   const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async (n: Notification) => (sent.push(n), 1) }
-  server = createApp({ config, db: openDb(":memory:"), hermes, personas: loadPersonas(), push })
+  server = createApp({ config, db: openDb(":memory:"), hermes, personas: loadPersonas(), push, settleMs: 0 })
 })
 
 const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -193,7 +193,7 @@ describe("webhooks", () => {
     await hook("on_session_end", "kid", { platform: "api_server", completed: true })
     expect(sent).toEqual([])
   })
-}, 20_000)
+})
 
 describe("memory", () => {
   it("refuses to overwrite a change Hermes made, and enforces the limit", async () => {

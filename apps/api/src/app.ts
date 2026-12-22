@@ -29,10 +29,24 @@ function safeEqual(a: string, b: string): boolean {
 const text = z.string().trim().min(1).max(100_000)
 const modelPick = z.strictObject({ provider: z.string().min(1).max(100), model: z.string().min(1).max(200) })
 
-export function createApp({ config, db, hermes, personas, push }: { config: Config; db: Db; hermes: Hermes; personas: Persona[]; push: Push }) {
+export function createApp({
+  config,
+  db,
+  hermes,
+  personas,
+  push,
+  settleMs,
+}: {
+  config: Config
+  db: Db
+  hermes: Hermes
+  personas: Persona[]
+  push: Push
+  settleMs?: number
+}) {
   const bus = new EventBus()
   const threads = createThreads(db, hermes, personas, bus)
-  const inbox = createInbox(db, hermes, threads, push, bus)
+  const inbox = createInbox(db, hermes, threads, push, bus, settleMs)
   const app = new Hono()
 
   app.use(
