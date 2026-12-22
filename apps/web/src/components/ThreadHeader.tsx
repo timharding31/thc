@@ -5,6 +5,7 @@ import { useState } from "react"
 import { useNavigate } from "react-router"
 import { api, type Thread } from "../lib/api"
 import { keys } from "../lib/hooks"
+import { morphThread } from "../lib/morph"
 import { Avatar, ErrorNote } from "./Bits"
 
 type Dialog = "rename" | "delete" | "model" | null
@@ -37,10 +38,10 @@ export function ThreadHeader({ thread, onCanvas, onError }: { thread: Thread; on
   const mine = thread.source === "app"
   return (
     <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-2 pt-safe md:px-4">
-      <Button size="icon" variant="ghost" aria-label="Home" className="md:hidden" onClick={() => void navigate("/")}><ChevronLeft className="size-5" /></Button>
-      <Avatar personaId={thread.personaId} />
+      <Button size="icon" variant="ghost" aria-label="Home" className="md:hidden" onClick={() => morphThread(thread.id, () => void navigate("/"))}><ChevronLeft className="size-5" /></Button>
+      <span style={{ viewTransitionName: "thread-avatar" }}><Avatar personaId={thread.personaId} /></span>
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-reading leading-5 font-bold text-strong">{thread.title}</h1>
+        <h1 style={{ viewTransitionName: "thread-title" }} className="truncate text-reading leading-5 font-bold text-strong">{thread.title}</h1>
         {mine ? (
           <Pressable onClick={() => setDialog("model")} className="block max-w-full truncate rounded-sm font-mono text-xs leading-4 text-dim hover:text-strong pointer-coarse:py-1">
             {thread.model ?? "Model"}

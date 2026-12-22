@@ -6,8 +6,9 @@ import { Button, Pressable } from "@thc/ui"
 import { ArrowDown, X } from "lucide-react"
 import { useCallback, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
-import { Avatar, ErrorNote } from "../components/Bits"
+import { ErrorNote } from "../components/Bits"
 import { CanvasPane } from "../components/CanvasPane"
+import { Cat } from "../components/Cat"
 import { Composer } from "../components/Composer"
 import { ApprovalCard, ClarifyCard, type Question } from "../components/Prompts"
 import { ThreadHeader } from "../components/ThreadHeader"
@@ -218,7 +219,8 @@ export function ThreadPage({ id }: { id: string }) {
   }
   const approvals = run?.prompts.filter(p => p.kind === "approval") ?? []
   const question = run?.prompts.find(p => p.kind === "clarify") ?? null
-  const quiet = busy && !approvals.length && !question && !clarify && !live?.turn.steps.some(s => s.status === "running") && live?.turn.parts.at(-1)?.kind !== "text"
+  const working = busy || outgoing !== null
+  const mood = !working ? "gone" : approvals.length || question || clarify ? "needs" : "working"
   const optimistic = outgoing === null ? null : decodeMessage(outgoing)
   const pills = !busy && outgoing === null && !draft.trim() ? (suggestions.data ?? NO_SUGGESTIONS) : NO_SUGGESTIONS
 
@@ -226,7 +228,7 @@ export function ThreadPage({ id }: { id: string }) {
     <>
       <div className="flex h-full min-w-0 flex-1 flex-col">
         <ThreadHeader thread={data.thread} onError={setNotice} onCanvas={newest && !canvasId ? () => openCanvas(newest) : undefined} />
-        <div className="relative min-h-0 flex-1">
+        <div style={{ viewTransitionName: "thread-body" }} className="relative min-h-0 flex-1">
           <div
             ref={scroller}
             className="h-full overflow-y-auto overscroll-contain"
@@ -243,12 +245,8 @@ export function ThreadPage({ id }: { id: string }) {
               {busy && approvals.map(p => <ApprovalCard key={p.prompt_id} runId={run!.runId} prompt={p} />)}
               {busy && (question || clarify) && <ClarifyCard key={clarify?.id ?? "clarify"} runId={run!.runId} prompt={question} questions={clarify?.questions ?? []} />}
               {optimistic && <UserBubble text={optimistic.text} actions={optimistic.actions} state={state} waiting />}
-              {(quiet || optimistic) && (
-                <div role="status" className="flex items-center gap-2.5">
-                  <Avatar personaId={data.thread.personaId} className="size-6 animate-pulse" />
-                  <span className="sr-only">Working</span>
-                </div>
-              )}
+              {/* Keeps the end of the text clear of the cat on the message box. */}
+              {working && <div role="status" className="h-12"><span className="sr-only">Working</span></div>}
               <ErrorNote error={notice ?? error} />
             </main>
           </div>
@@ -265,7 +263,7 @@ export function ThreadPage({ id }: { id: string }) {
         ) : (
           <div className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-2 pb-safe-3">
             {edits.length > 0 && (
-              <ul aria-label="Unsent canvas edits" className="mb-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+              <ul aria-label="Unsent canvas edits" className={`mb-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto ${working ? "pr-32" : ""}`}>
                 {edits.map((e, i) => (
                   <li key={i} className="flex max-w-full items-center rounded-full bg-warning-bg pl-3 text-compact text-warning">
                     <span className="truncate">{describeEdit(e, state.canvases[e.canvas])}</span>
@@ -299,6 +297,7 @@ export function ThreadPage({ id }: { id: string }) {
               canSendEmpty={edits.length > 0}
               context={context}
               personaName={persona?.name}
+              perch={persona && <Cat avatar={persona.avatar} mood={mood} className="mt-4 size-24" />}
               placeholder={busy ? "Steer" : `Message ${persona?.name ?? "Hermes"}`}
             />
           </div>

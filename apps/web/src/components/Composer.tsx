@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query"
 import { Button, FileInput, GrowingTextarea, Lightbox, LightboxTrigger, Pressable, type LightboxPicture } from "@thc/ui"
 import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type Ref } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
 import { api, type ContextMessage } from "../lib/api"
 import { classifySwipe, useAutocomplete } from "../lib/autocomplete"
 import { useBootstrap, useMedia } from "../lib/hooks"
@@ -140,6 +140,7 @@ export function Composer({
   personaName,
   held = NO_FILES,
   onRemoveHeld,
+  perch,
   ref,
 }: {
   value: string
@@ -156,6 +157,8 @@ export function Composer({
   /** Files that are not uploaded yet. The parent uploads them when the user sends, and sets `disabled` meanwhile. */
   held?: File[]
   onRemoveHeld?: (file: File) => void
+  /** Sits on the top edge of the message box, at the right. */
+  perch?: ReactNode
   ref?: Ref<HTMLTextAreaElement>
 }) {
   const touch = useMedia("(pointer: coarse)")
@@ -232,7 +235,7 @@ export function Composer({
   }
 
   const attachmentList = (
-    <ul aria-label="Attachments" className="mb-2 flex flex-wrap items-end gap-2 pt-1.5">
+    <ul aria-label="Attachments" className={`mb-2 flex flex-wrap items-end gap-2 pt-1.5 ${perch && onStop ? "pr-32" : ""}`}>
       {items.map(item => {
         const idx = pictureIndex.get(item.file)
         const src = idx !== undefined ? previewUrls.get(item.file) : undefined
@@ -261,7 +264,7 @@ export function Composer({
         pictures.length > 0 ? <Lightbox pictures={pictures} label="Attached images">{attachmentList}</Lightbox> : attachmentList
       )}
       <form
-        className={`flex items-end gap-2 rounded-3xl border border-line-strong bg-card py-1.5 pr-1.5 shadow-card focus-within:border-focus ${canAttach ? "pl-1.5" : "pl-4"}`}
+        className={`relative flex items-end gap-2 rounded-3xl border border-line-strong bg-card py-1.5 pr-1.5 shadow-card focus-within:border-focus ${canAttach ? "pl-1.5" : "pl-4"}`}
         onSubmit={e => {
           e.preventDefault()
           if (ready) send()
@@ -300,6 +303,7 @@ export function Composer({
           setSwiping(false)
         }}
       >
+        {perch && <div data-cat-stage className="pointer-events-none absolute right-6 bottom-full mb-px size-24">{perch}</div>}
         {canAttach && (
           <>
             <FileInput

@@ -17,7 +17,7 @@ it("opens Home, then a thread with its table canvas", async () => {
   hermes.messages.set("s1", [row(1, "user", "Plan dinner"), canvasRow(2, "Here is the plan.", plan)])
 
   await page.goto("/")
-  await page.getByRole("button", { name: "Hermes", exact: true }).waitFor()
+  await page.getByRole("button", { name: "Hermes Napping" }).waitFor()
   await page.getByRole("main").getByRole("link", { name: "Dinner ideas" }).click()
 
   await page.getByText("Here is the plan.").waitFor()
