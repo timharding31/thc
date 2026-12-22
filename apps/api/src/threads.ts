@@ -69,6 +69,13 @@ interface RunRow {
   ended_at: number | null
 }
 
+/** Hermes can create the session that continues a compacted one shortly before it ends the old one. */
+const COMPACTION_SECONDS = 60
+
+/** True when `session` goes on from the compacted `parent`. A fork made before the compaction is a thread of its own. */
+const continues = (session: HermesSession, parent: HermesSession) =>
+  parent.end_reason === "compression" && session.started_at >= (parent.ended_at ?? 0) - COMPACTION_SECONDS
+
 const isGone = (err: unknown) => err instanceof HermesError && err.status === 404
 
 export type Threads = ReturnType<typeof createThreads>
@@ -125,7 +132,9 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
   async function start(sessionId: string, text: string, key: string, canvasId?: string): Promise<string> {
     const instructions = buildInstructions(personaById(rowFor(sessionId)?.persona_id), mediaRoots, canvasId)
     const run = await hermes.startRun({ input: text, session_id: sessionId, instructions }, key)
-    db.prepare("INSERT OR IGNORE INTO runs (run_id, session_id, input, started_at) VALUES (?, ?, ?, ?)").run(run.run_id, sessionId, text, now())
+    // The thread may have been deleted while Hermes started the run.
+    if (!removed.has(sessionId))
+      db.prepare("INSERT OR IGNORE INTO runs (run_id, session_id, input, started_at) VALUES (?, ?, ?, ?)").run(run.run_id, sessionId, text, now())
     return run.run_id
   }
 
@@ -273,6 +282,8 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
 
   return {
     summarize,
+    /** True when the user deleted the thread in THC, so nothing may store its text again. */
+    isRemoved: (id: string) => removed.has(id),
     activeRun,
     indexThread,
     canvases: () =>
@@ -326,12 +337,12 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     async remove(id: string) {
       const copies = [id]
       // A compacted conversation leaves its older text under the sessions that it continues.
-      let parent = (await findSession(id))?.parent_session_id
-      while (parent) {
-        const older = await findSession(parent)
-        if (older?.end_reason !== "compression") break
-        copies.push(parent)
-        parent = older.parent_session_id
+      let session = await findSession(id)
+      while (session?.parent_session_id) {
+        const parent = await findSession(session.parent_session_id)
+        if (!parent || !continues(session, parent)) break
+        copies.push(parent.id)
+        session = parent
       }
       await hermes.deleteSession(id).catch((err: unknown) => {
         if (!isGone(err)) throw err
@@ -339,10 +350,10 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       for (const copy of copies) {
         removed.add(copy)
         forget(copy)
+        // An idea outlives its thread, or Hermes could raise it again.
+        db.prepare("UPDATE inbox SET session_id = '' WHERE session_id = ? AND kind = 'idea'").run(copy)
+        for (const table of ["threads", "runs", "inbox"]) db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(copy)
       }
-      // An idea outlives its thread, or Hermes could raise it again.
-      db.prepare("UPDATE inbox SET session_id = '' WHERE session_id = ? AND kind = 'idea'").run(id)
-      for (const table of ["threads", "runs", "inbox"]) db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(id)
       bus.emit({ type: "threads" })
       bus.emit({ type: "inbox" })
     },

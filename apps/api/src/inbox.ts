@@ -65,6 +65,7 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
     if (!promptId || !p.session_id) return
     const params = (p.extra.params ?? {}) as Partial<Prompt>
     const session = await hermes.session(p.session_id)
+    if (threads.isRemoved(session.id)) return
     const known = kind === "approval" || kind === "clarify"
     const summary =
       kind === "approval" ? (params.command ?? params.description ?? "") : kind === "clarify" ? cleanQuestion(params.question ?? "") : "Hermes needs a credential"
@@ -103,6 +104,7 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       threads.changed(session.id)
     }
     const messages = await hermes.messages(session.id)
+    if (threads.isRemoved(session.id)) return
     if (platform === "api_server") threads.indexThread(session.id, messages)
     if (p.extra.interrupted === true) return
     const failed = p.extra.failed === true || p.extra.completed === false

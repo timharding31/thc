@@ -23,6 +23,8 @@ let sessions: Map<string, HermesSession>
 let runs: Map<string, HermesRun>
 let sent: Notification[]
 let hermesDown: boolean
+/** Runs once, after Hermes made its answer to this call and before THC gets it. */
+let meanwhile: { call: "session" | "messages" | "startRun"; act: () => unknown } | null
 let hermes: Hermes
 let db: Db
 let server: ReturnType<typeof createApp>
@@ -44,7 +46,14 @@ beforeEach(() => {
   runs = new Map()
   sent = []
   hermesDown = false
+  meanwhile = null
   started = []
+  const interrupt = async (call: string) => {
+    if (meanwhile?.call !== call) return
+    const { act } = meanwhile
+    meanwhile = null
+    await act()
+  }
   const find = async (id: string) => {
     if (hermesDown) throw new HermesError(502, "Hermes is not reachable")
     const s = sessions.get(id)
@@ -54,7 +63,11 @@ beforeEach(() => {
   hermes = {
     healthy: async () => true,
     sessions: async (source: string) => [...sessions.values()].filter(s => s.source === source),
-    session: find,
+    session: async (id: string) => {
+      const s = await find(id)
+      await interrupt("session")
+      return s
+    },
     createSession: async () => {
       const s = session(`s${sessions.size + 1}`, { message_count: 0 })
       sessions.set(s.id, s)
@@ -71,12 +84,16 @@ beforeEach(() => {
       return s
     },
     setModel: async () => ({}),
-    messages: async () => [{ id: 1, role: "assistant", content: "**All** done", tool_calls: null, tool_call_id: null, tool_name: null, timestamp: 5 }],
+    messages: async () => {
+      await interrupt("messages")
+      return [{ id: 1, role: "assistant", content: "**All** done", tool_calls: null, tool_call_id: null, tool_name: null, timestamp: 5 }]
+    },
     models: async () => ({ providers: [], model: "m", provider: "p" }),
     startRun: async (body: { input: string; instructions: string }) => {
       started.push(body)
       const id = `run_${runs.size + 1}`
       runs.set(id, { run_id: id, status: "running", pending_controls: [] })
+      await interrupt("startRun")
       return { run_id: id, status: "started" }
     },
     run: async (id: string) => runs.get(id)!,
@@ -441,6 +458,41 @@ describe("search", () => {
     expect((await call("DELETE", "/api/threads/tip")).status).toBe(200)
     expect(copied()).toEqual(["origin"])
   })
+  /** Sessions that any table still has rows of. */
+  const stored = () =>
+    (db.prepare("SELECT session_id AS id FROM runs UNION SELECT session_id FROM inbox UNION SELECT session_id FROM threads ORDER BY id").all() as { id: string }[]).map(r => r.id)
+
+  it("deletes the runs and inbox rows of the compacted sessions too, but keeps their ideas", async () => {
+    const use = async (id: string, over: Partial<HermesSession> = {}) => {
+      sessions.set(id, session(id, over))
+      await call("POST", `/api/threads/${id}/messages`, { text: "lentil", clientId: `client-${id}` })
+      await hook("on_session_end", id, { platform: "api_server", failed: true })
+    }
+    await use("origin")
+    await use("first", { parent_session_id: "origin" })
+    await use("tip", { parent_session_id: "first" })
+    sessions.get("first")!.end_reason = "compression"
+    server.inbox.raiseIdea({ idea_id: "i", title: "Try it", summary: "s", target: "thc", proposal: "p", sources: [] })
+    server.inbox.discuss("idea:i", "first")
+    expect(stored()).toEqual(["first", "origin", "tip"])
+    expect((await call("DELETE", "/api/threads/tip")).status).toBe(200)
+    expect(stored()).toEqual(["", "origin"])
+    expect((await inbox()).map(i => i.id)).toContain("idea:i")
+  })
+  it("keeps the rows of a thread that was compacted after the deleted thread was forked from it", async () => {
+    await open("source", { started_at: 1000 })
+    await call("POST", "/api/threads/source/messages", { text: "lentil", clientId: "client-source" })
+    await open("fork", { parent_session_id: "source", started_at: 2000 })
+    Object.assign(sessions.get("source")!, { end_reason: "compression", ended_at: 9000 })
+    // Hermes may create the continuation just before it ends the source.
+    await open("tip", { parent_session_id: "source", started_at: 8999 })
+    await call("DELETE", "/api/threads/fork")
+    expect(copied()).toEqual(["source", "tip"])
+    expect(stored()).toEqual(["source", "tip"])
+    await call("DELETE", "/api/threads/tip")
+    expect(copied()).toEqual([])
+    expect(stored()).toEqual([])
+  })
   it("finds a thread behind more compacted sessions than one search reads", async () => {
     rows = [row(1, "user", "lentil")]
     for (let i = 0; i < 25; i++) await open(`old${i}`, { end_reason: "compression" })
@@ -476,6 +528,18 @@ describe("webhooks", () => {
     expect((await hook("on_session_end", "a", {}, { timestamp: "garbage" })).status).toBe(400)
     await hook("on_session_end", "a", {}, { delivery_id: "same" })
     expect(await (await hook("on_session_end", "a", {}, { delivery_id: "same" })).json()).toEqual({ result: "duplicate" })
+  })
+  it.each([
+    { from: "a prompt", during: "session", act: () => hook("on_session_prompt", "s", opened) },
+    { from: "a finished turn", during: "messages", act: () => hook("on_session_end", "s", { platform: "api_server", failed: true }) },
+    { from: "a new run", during: "startRun", act: () => call("POST", "/api/threads/s/messages", { text: "go", clientId: "client-0009" }) },
+  ] as const)("stores and pushes nothing from $from for a thread deleted meanwhile", async ({ during, act }) => {
+    sessions.set("s", session("s"))
+    meanwhile = { call: during, act: () => call("DELETE", "/api/threads/s") }
+    await act()
+    expect(sessions.has("s")).toBe(false)
+    expect(db.prepare("SELECT session_id FROM runs UNION SELECT session_id FROM inbox").all()).toEqual([])
+    expect(sent).toEqual([])
   })
   it("opens a prompt with a push, links its run, and closes it when settled", async () => {
     const { thread } = (await (await call("POST", "/api/threads", { personaId: "code" })).json()) as { thread: { id: string } }
