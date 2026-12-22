@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, Ref, SelectHTMLAttributes, TextareaHTMLAttributes } from "react"
+import { useRef, type InputHTMLAttributes, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react"
 
 // 16px on touch screens, or iOS zooms the page on focus.
 const FIELD =
@@ -31,14 +31,47 @@ export function Textarea({
   return <textarea className={`${TEXTAREA_VARIANTS[variant]} ${TEXTAREA_TONES[tone]} ${className}`} {...props} />
 }
 
-/** Borderless text area that grows with its content. */
-export function GrowingTextarea({ className = "", ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (typeof ref === "function") ref(value)
+  else if (ref) ref.current = value
+}
+
+/** Borderless text area that grows with its content, with optional inline ghost completion. */
+export function GrowingTextarea({
+  className = "",
+  ghost = "",
+  ghostActive = false,
+  ref,
+  onScroll,
+  value,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { ghost?: string; ghostActive?: boolean; ref?: Ref<HTMLTextAreaElement> }) {
+  const mirror = useRef<HTMLDivElement>(null)
+  const text = typeof value === "string" ? value : ""
   return (
-    <textarea
-      rows={1}
-      className={`field-sizing-content max-h-[40dvh] w-full resize-none bg-transparent py-1 text-[15px] leading-6 text-strong outline-none placeholder:text-faint pointer-coarse:text-base ${className}`}
-      {...props}
-    />
+    <div className={`relative grid w-full min-w-0 ${className}`}>
+      {ghost && (
+        <div
+          ref={mirror}
+          aria-hidden="true"
+          className="pointer-events-none col-start-1 row-start-1 max-h-[40dvh] overflow-hidden py-1 text-[15px] leading-6 whitespace-pre-wrap break-words pointer-coarse:text-base"
+        >
+          <span className="invisible">{text}</span>
+          <span className={`transition-colors duration-120 ${ghostActive ? "text-brand-text" : "text-faint"}`}>{ghost}</span>
+        </div>
+      )}
+      <textarea
+        ref={node => assignRef(ref, node)}
+        rows={1}
+        value={value}
+        className="col-start-1 row-start-1 field-sizing-content max-h-[40dvh] w-full resize-none bg-transparent py-1 text-[15px] leading-6 text-strong outline-none placeholder:text-faint pointer-coarse:text-base"
+        onScroll={e => {
+          if (mirror.current) mirror.current.scrollTop = e.currentTarget.scrollTop
+          onScroll?.(e)
+        }}
+        {...props}
+      />
+    </div>
   )
 }
 

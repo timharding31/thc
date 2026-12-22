@@ -2,9 +2,17 @@ import { useMutation } from "@tanstack/react-query"
 import { Button, FileInput, GrowingTextarea } from "@thc/ui"
 import { ArrowUp, FileText, Paperclip, Square, X } from "lucide-react"
 import { useRef, useState, type Ref } from "react"
-import { api } from "../lib/api"
+import { api, type ContextMessage } from "../lib/api"
+import { classifySwipe, useAutocomplete } from "../lib/autocomplete"
 import { useBootstrap, useMedia } from "../lib/hooks"
 import { ErrorNote } from "./Bits"
+
+const NO_CONTEXT: ContextMessage[] = []
+
+function assignRef<T>(ref: Ref<T> | undefined, node: T | null) {
+  if (typeof ref === "function") ref(node)
+  else if (ref) ref.current = node
+}
 
 export function Composer({
   value,
@@ -14,6 +22,8 @@ export function Composer({
   placeholder,
   disabled = false,
   canSendEmpty = false,
+  context = NO_CONTEXT,
+  personaName,
   ref,
 }: {
   value: string
@@ -25,11 +35,20 @@ export function Composer({
   disabled?: boolean
   /** Canvas edits can be sent without a message. */
   canSendEmpty?: boolean
+  context?: ContextMessage[]
+  personaName?: string
   ref?: Ref<HTMLTextAreaElement>
 }) {
   const touch = useMedia("(pointer: coarse)")
-  const canAttach = useBootstrap().data?.uploads ?? false
+  const boot = useBootstrap().data
+  const canAttach = boot?.uploads ?? false
+  const canComplete = boot?.complete ?? false
   const picker = useRef<HTMLInputElement>(null)
+  const box = useRef<HTMLTextAreaElement>(null)
+  const swipe = useRef<{ x: number; y: number } | null>(null)
+  const [focused, setFocused] = useState(false)
+  const [atEnd, setAtEnd] = useState(true)
+  const [swiping, setSwiping] = useState(false)
   const [files, setFiles] = useState<{ path: string; name: string }[]>([])
   const upload = useMutation({
     mutationFn: async (picked: File[]) => {
@@ -39,11 +58,41 @@ export function Composer({
       }
     },
   })
+
+  const { ghost, clear, dismiss } = useAutocomplete({
+    value,
+    enabled: canComplete && !disabled,
+    active: focused && atEnd,
+    context,
+    personaName,
+  })
+
+  const syncCaret = (el: HTMLTextAreaElement) => {
+    setAtEnd(el.selectionStart === el.value.length && el.selectionEnd === el.value.length)
+  }
+
+  const accept = () => {
+    if (!ghost) return
+    const next = value + ghost
+    onChange(next)
+    clear()
+    setAtEnd(true)
+    if (touch && "vibrate" in navigator) navigator.vibrate(10)
+    requestAnimationFrame(() => {
+      const el = box.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(next.length, next.length)
+    })
+  }
+
   const ready = !disabled && !upload.isPending && (Boolean(value.trim()) || files.length > 0 || canSendEmpty)
   const send = () => {
+    clear()
     onSend([value.trim(), ...files.map(f => `MEDIA:${f.path}`)].filter(Boolean).join("\n"))
     setFiles([])
   }
+
   return (
     <>
       {upload.error && <div className="mb-2"><ErrorNote error={upload.error} /></div>}
@@ -67,6 +116,39 @@ export function Composer({
           e.preventDefault()
           if (ready) send()
         }}
+        onTouchStart={e => {
+          if (!ghost || e.touches.length !== 1) return
+          swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+        }}
+        onTouchMove={e => {
+          if (!swipe.current || e.touches.length !== 1) return
+          const dx = e.touches[0].clientX - swipe.current.x
+          const dy = e.touches[0].clientY - swipe.current.y
+          if (dx > 16 && dx > Math.abs(dy) * 1.3) setSwiping(true)
+          else if (Math.abs(dy) > 16) {
+            swipe.current = null
+            setSwiping(false)
+          }
+        }}
+        onTouchEnd={e => {
+          const start = swipe.current
+          swipe.current = null
+          setSwiping(false)
+          if (!start || !ghost || e.changedTouches.length !== 1) return
+          const dx = e.changedTouches[0].clientX - start.x
+          const dy = e.changedTouches[0].clientY - start.y
+          const action = classifySwipe(dx, dy)
+          if (action === "accept") {
+            e.preventDefault()
+            accept()
+          } else if (action === "dismiss") {
+            dismiss()
+          }
+        }}
+        onTouchCancel={() => {
+          swipe.current = null
+          setSwiping(false)
+        }}
       >
         {canAttach && (
           <>
@@ -85,15 +167,46 @@ export function Composer({
           </>
         )}
         <GrowingTextarea
-          ref={ref}
+          ref={node => {
+            box.current = node
+            assignRef(ref, node)
+          }}
           value={value}
+          ghost={ghost}
+          ghostActive={swiping}
           aria-label={placeholder}
           placeholder={placeholder}
           enterKeyHint={touch ? "enter" : "send"}
           className="self-center"
-          onChange={e => onChange(e.target.value)}
+          onFocus={e => {
+            setFocused(true)
+            syncCaret(e.currentTarget)
+          }}
+          onBlur={() => {
+            setFocused(false)
+            swipe.current = null
+            setSwiping(false)
+          }}
+          onSelect={e => syncCaret(e.currentTarget)}
+          onChange={e => {
+            onChange(e.target.value)
+            syncCaret(e.currentTarget)
+          }}
           onKeyDown={e => {
-            if (e.key !== "Enter" || e.shiftKey || touch || e.nativeEvent.isComposing) return
+            if (e.nativeEvent.isComposing) return
+            if (ghost && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+              if (e.key === "Tab" || (e.key === "ArrowRight" && atEnd)) {
+                e.preventDefault()
+                accept()
+                return
+              }
+              if (e.key === "Escape") {
+                e.preventDefault()
+                dismiss()
+                return
+              }
+            }
+            if (e.key !== "Enter" || e.shiftKey || touch) return
             e.preventDefault()
             if (ready) send()
           }}

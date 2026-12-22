@@ -8,6 +8,7 @@ import path from "node:path"
 import { text } from "node:stream/consumers"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createApp } from "./app"
+import { cleanCompletion, createCompleter, parseSuggestions } from "./complete"
 import { loadPersonas, type Config } from "./config"
 import { openDb } from "./db"
 import { createHermes, HermesError, type Hermes, type HermesRun, type HermesSession } from "./hermes"
@@ -78,6 +79,7 @@ beforeEach(() => {
   const config: Config = {
     port: 0, host: "", hermesUrl: "", hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [ME], devNoAuth: false,
     dbPath: ":memory:", memoryDir: path.join(dir, "memories"), mediaRoots: [path.join(dir, "media")], uploadDir: path.join(dir, "media"), webDist: dir, pushContact: "https://example.com",
+    complete: null,
   }
   const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async (n: Notification) => (sent.push(n), 1) }
   server = createApp({ config, db: openDb(":memory:"), hermes, personas: loadPersonas(), push, settleMs: 0 })
@@ -326,5 +328,68 @@ describe("mcp", () => {
     expect((await inbox())[0].resolvedAt).not.toBeNull()
     await tool("raise_idea", { ...idea, idea_id: "2", sources: [{ url: "javascript:alert(1)", title: "x" }] })
     expect(await inbox()).toHaveLength(1)
+  })
+})
+
+describe("complete and suggestions", () => {
+  it("cleans raw completions and parses suggestion arrays", () => {
+    expect(cleanCompletion("Can you check", " the logs?\nsecond line")).toBe(" the logs?")
+    expect(cleanCompletion("Can you check ", '"  the logs?"')).toBe("the logs?")
+    expect(cleanCompletion("Can you check", "Can you check the logs?")).toBe(" the logs?")
+    expect(cleanCompletion("Check the", "the logs please")).toBe(" logs please")
+    expect(cleanCompletion("Hello", "   ")).toBe("")
+
+    expect(parseSuggestions('```json\n["Show the diff", "Run tests", "Show the diff", "Open a PR", "Fourth"]\n```')).toEqual([
+      "Show the diff",
+      "Run tests",
+      "Open a PR",
+    ])
+    expect(parseSuggestions("not json")).toEqual([])
+  })
+
+  it("stays off when unconfigured", async () => {
+    const boot = (await (await call("GET", "/api/bootstrap")).json()) as { complete: boolean }
+    expect(boot.complete).toBe(false)
+    expect(await (await call("POST", "/api/complete", { text: "Can you" })).json()).toEqual({ completion: "" })
+    expect(await (await call("GET", "/api/threads/s1/suggestions")).json()).toEqual({ suggestions: [] })
+  })
+
+  it("calls the configured model for completions and caches thread suggestions per latest message", async () => {
+    let calls = 0
+    const upstream = createServer(async (req, res) => {
+      calls++
+      const body = JSON.parse(await text(req)) as { messages: { content: string }[] }
+      const prompt = body.messages[0]?.content ?? ""
+      const content = prompt.includes("JSON array") ? '["Run the tests", "Open a PR"]' : " the logs?"
+      res.setHeader("Content-Type", "application/json")
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }))
+    })
+    await once(upstream.listen(0, "127.0.0.1"), "listening")
+    const baseUrl = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`
+
+    const config: Config = {
+      port: 0, host: "", hermesUrl: "", hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [ME], devNoAuth: false,
+      dbPath: ":memory:", memoryDir: path.join(dir, "memories"), mediaRoots: [path.join(dir, "media")], uploadDir: path.join(dir, "media"), webDist: dir, pushContact: "https://example.com",
+      complete: { url: baseUrl, key: "secret", model: "fast-model" },
+    }
+    const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async () => 0 }
+    server = createApp({ config, db: openDb(":memory:"), hermes, personas: loadPersonas(), push, completer: createCompleter(config.complete), settleMs: 0 })
+
+    expect(((await (await call("GET", "/api/bootstrap")).json()) as { complete: boolean }).complete).toBe(true)
+    expect(await (await call("POST", "/api/complete", { text: "Can you check", context: [{ role: "assistant", text: "Server restarted." }] })).json()).toEqual({
+      completion: " the logs?",
+    })
+
+    // Suggestions call upstream once and cache for the same latest message id.
+    expect(await (await call("GET", "/api/threads/s1/suggestions")).json()).toEqual({ suggestions: ["Run the tests", "Open a PR"] })
+    expect(await (await call("GET", "/api/threads/s1/suggestions")).json()).toEqual({ suggestions: ["Run the tests", "Open a PR"] })
+    expect(calls).toBe(2)
+
+    // When the last message is from the user, skip suggestions without calling upstream.
+    hermes.messages = async () => [{ id: 2, role: "user", content: "Waiting", tool_calls: null, tool_call_id: null, tool_name: null, timestamp: 6 }]
+    expect(await (await call("GET", "/api/threads/s1/suggestions")).json()).toEqual({ suggestions: [] })
+    expect(calls).toBe(2)
+
+    upstream.close()
   })
 })

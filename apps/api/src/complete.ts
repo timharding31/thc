@@ -1,0 +1,162 @@
+import { decodeMessage, type TranscriptRow } from "@thc/gen-ui/protocol"
+import type { CompleteConfig } from "./config"
+
+export interface ContextMessage {
+  role: "user" | "assistant"
+  text: string
+}
+
+export interface Completer {
+  readonly enabled: boolean
+  complete(input: { text: string; context: ContextMessage[]; personaName?: string }, signal?: AbortSignal): Promise<string>
+  suggest(input: { context: ContextMessage[]; personaName?: string }, signal?: AbortSignal): Promise<string[]>
+}
+
+const COMPLETE_PROMPT =
+  "You are an inline autocomplete engine for a chat composer. Predict a short, natural continuation of the user's partial draft based on the conversation context. Output ONLY the exact suffix to append to the draft: never repeat the draft, never wrap in quotes, never explain. Keep it brief (2 to 10 words). If there is no clear continuation, output nothing."
+
+const SUGGEST_PROMPT =
+  "You generate 2 to 3 brief, natural follow-up replies the user might send next in this conversation. Return ONLY a JSON array of 2 to 3 short strings (each 2 to 8 words, conversational, no numbering). Tailor them directly to the assistant's latest reply."
+
+/** Strips quotes, newlines, and accidental draft repetition from a raw completion. */
+export function cleanCompletion(draft: string, raw: string): string {
+  let out = raw.split(/\r?\n/)[0] ?? ""
+  if ((out.startsWith('"') && out.endsWith('"')) || (out.startsWith("'") && out.endsWith("'"))) {
+    out = out.slice(1, -1)
+  }
+  if (!out.trim()) return ""
+
+  // If the model echoed the whole draft, keep only the suffix.
+  if (draft.length > 0 && out.toLowerCase().startsWith(draft.toLowerCase())) {
+    out = out.slice(draft.length)
+  } else {
+    // If the model echoed the last partial/full word at the end of the draft, strip that overlap.
+    const lastWord = /\S+$/.exec(draft)?.[0]
+    if (lastWord && lastWord.length >= 2 && out.trimStart().toLowerCase().startsWith(lastWord.toLowerCase())) {
+      const trimmed = out.trimStart()
+      const after = trimmed.slice(lastWord.length)
+      if (!after || /^[\s.,!?;:)'"-]/.test(after)) out = after
+    }
+  }
+
+  if (/\s$/.test(draft)) out = out.replace(/^\s+/, "")
+  out = out.replace(/\s+$/, "")
+  return out.length > 120 ? out.slice(0, 120).replace(/\s+\S*$/, "") : out
+}
+
+/** Parses a JSON string array from a model reply, tolerating markdown code fences. */
+export function parseSuggestions(raw: string): string[] {
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")
+  const start = cleaned.indexOf("[")
+  const end = cleaned.lastIndexOf("]")
+  if (start < 0 || end <= start) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(cleaned.slice(start, end + 1))
+  } catch {
+    return []
+  }
+  if (!Array.isArray(parsed)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of parsed) {
+    if (typeof item !== "string") continue
+    const text = item.replace(/\s+/g, " ").trim()
+    if (text.length < 2 || text.length > 80) continue
+    const key = text.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(text)
+    if (out.length === 3) break
+  }
+  return out
+}
+
+/** Extracts up to the last 6 plain user/assistant text turns from a saved transcript. */
+export function contextFromMessages(rows: TranscriptRow[], limit = 6): ContextMessage[] {
+  const out: ContextMessage[] = []
+  for (const row of rows) {
+    if (row.role !== "user" && row.role !== "assistant") continue
+    const raw = row.content ?? ""
+    const text = (row.role === "user" ? decodeMessage(raw).text : raw).replace(/\s+/g, " ").trim()
+    if (!text) continue
+    out.push({ role: row.role, text: text.slice(0, 800) })
+  }
+  return out.slice(-limit)
+}
+
+function formatContext(context: ContextMessage[], personaName?: string): string {
+  const lines = context.map(m => `${m.role === "user" ? "User" : personaName || "Assistant"}: ${m.text}`)
+  return lines.join("\n")
+}
+
+export function createCompleter(config: CompleteConfig | null): Completer {
+  if (!config) {
+    return {
+      enabled: false,
+      complete: async () => "",
+      suggest: async () => [],
+    }
+  }
+
+  async function chat(
+    messages: { role: "system" | "user"; content: string }[],
+    opts: { maxTokens: number; temperature: number; stop?: string[]; timeoutMs: number },
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const timeout = AbortSignal.timeout(opts.timeoutMs)
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+    const headers: Record<string, string> = { "Content-Type": "application/json" }
+    if (config!.key) headers.Authorization = `Bearer ${config!.key}`
+    try {
+      const res = await fetch(`${config!.url}/chat/completions`, {
+        method: "POST",
+        headers,
+        signal: combined,
+        body: JSON.stringify({
+          model: config!.model,
+          messages,
+          max_tokens: opts.maxTokens,
+          temperature: opts.temperature,
+          ...(opts.stop ? { stop: opts.stop } : {}),
+        }),
+      })
+      if (!res.ok) return ""
+      const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string | null } }[] } | null
+      return data?.choices?.[0]?.message?.content ?? ""
+    } catch {
+      return ""
+    }
+  }
+
+  return {
+    enabled: true,
+    async complete({ text, context, personaName }, signal) {
+      if (text.trim().length < 2) return ""
+      const history = formatContext(context.slice(-6), personaName)
+      const user = history ? `Conversation:\n${history}\n\nDraft: ${text}` : `Draft: ${text}`
+      const raw = await chat(
+        [
+          { role: "system", content: COMPLETE_PROMPT },
+          { role: "user", content: user },
+        ],
+        { maxTokens: 32, temperature: 0.2, stop: ["\n"], timeoutMs: 4000 },
+        signal,
+      )
+      return cleanCompletion(text, raw)
+    },
+    async suggest({ context, personaName }, signal) {
+      if (!context.length || context.at(-1)?.role !== "assistant") return []
+      const history = formatContext(context.slice(-6), personaName)
+      const raw = await chat(
+        [
+          { role: "system", content: SUGGEST_PROMPT },
+          { role: "user", content: history },
+        ],
+        { maxTokens: 160, temperature: 0.4, timeoutMs: 8000 },
+        signal,
+      )
+      return parseSuggestions(raw)
+    },
+  }
+}
