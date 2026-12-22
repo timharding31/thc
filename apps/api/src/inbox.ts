@@ -99,6 +99,7 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
     const messages = await hermes.messages(session.id)
     if (platform === "api_server") threads.indexCanvases(session.id, messages)
     const last = messages.findLast(m => m.role === "assistant" && m.content?.trim())
+    if (platform === "cron" && !failed && isSilent(last?.content ?? "")) return
     const summary = failed ? "The run stopped before it finished" : plainText(last?.content ?? "Finished").slice(0, 240)
     const run = threads.latestRun(session.id)
     const seconds = run ? now() - run.started_at : 0
@@ -187,6 +188,12 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
 }
 
 export const cleanQuestion = (q: string) => q.replace(/\nReply "skip" to skip this question\.$/, "")
+
+/** A job with nothing to report says so with a marker. As in Hermes, it counts alone on the first or last line, or as a [SILENT] prefix. */
+function isSilent(reply: string): boolean {
+  const lines = reply.trim().split("\n")
+  return /^\W*\[SILENT\]/i.test(lines[0]) || [lines[0], lines.at(-1)!].some(l => /^\W*(SILENT|NO[_ ]REPLY)\W*$/i.test(l))
+}
 
 function plainText(markdown: string): string {
   return markdown
