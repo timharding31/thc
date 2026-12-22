@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { text } from "node:stream/consumers"
+import { COMPONENT_NAMES } from "@thc/gen-ui/catalog"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createApp } from "./app"
 import { cleanCompletion, createCompleter, parseSuggestions } from "./complete"
@@ -309,6 +310,38 @@ describe("mcp", () => {
     expect(ok).toMatchObject({ result: { content: [{ text: "Shown to the user." }] } })
     const bad = JSON.stringify(await (await tool("render_ui", { root: "a", elements: { a: { type: "MetricCard", props: { label: "x" } } } })).json())
     expect(bad).toContain("elements.a.props.value")
+  })
+  const refusal = async (name: string, args: unknown) => {
+    const { result } = (await (await tool(name, args)).json()) as { result: { isError: boolean; content: { text: string }[] } }
+    expect(result.isError).toBe(true)
+    return result.content[0].text
+  }
+  const examples = (text: string) => text.split("\n").filter(l => l.startsWith("{")).map(l => JSON.parse(l) as Record<string, unknown>)
+
+  it("shows one valid example for each component with invalid props", async () => {
+    const card = { type: "MetricCard", props: { label: "x" } }
+    const text = await refusal("render_ui", { root: "s", elements: { s: { type: "Stack", children: ["a", "b"] }, a: card, b: card } })
+    expect(text).toContain("elements.a.props.value")
+    const shown = examples(text)
+    expect(shown).toHaveLength(1)
+    const ok = await (await tool("render_ui", { root: "a", elements: { a: shown[0] } })).json()
+    expect(ok).toMatchObject({ result: { content: [{ text: "Shown to the user." }] } })
+  })
+  it("lists the component names for an unknown type", async () => {
+    const text = await refusal("render_ui", { root: "a", elements: { a: { type: "PieChart", props: {} } } })
+    expect(text).toContain("elements.a.type")
+    for (const name of COMPONENT_NAMES) expect(text).toContain(name)
+  })
+  it.each([
+    ["table", { columns: [{ name: "x" }] }, "columns.0.key"],
+    ["document", { text: "x" }, "body"],
+  ])("shows a valid %s canvas when the shape is wrong", async (kind, wrong, path) => {
+    const text = await refusal("set_canvas", { canvas_id: "c", title: "t", kind, ...wrong })
+    expect(text).toContain(path)
+    const [shown] = examples(text)
+    expect(shown.kind).toBe(kind)
+    const ok = await (await tool("set_canvas", shown)).json()
+    expect(ok).toMatchObject({ result: { content: [{ text: expect.stringContaining("Pinned") }] } })
   })
   it("links a discussed idea to its thread, and keeps the idea when the thread is deleted", async () => {
     const idea = { idea_id: "i", title: "Try it", summary: "s", target: "thc", proposal: "p", sources: [] }
