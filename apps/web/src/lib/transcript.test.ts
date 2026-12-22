@@ -1,6 +1,6 @@
 import { encodeMessage, type TranscriptRow } from "@thc/gen-ui/protocol"
 import { describe, expect, it } from "vitest"
-import { buildTurns, reduceLive, rowsBeforeRun, splitMedia, startLive, type RunEvent } from "./transcript"
+import { buildTurns, reduceLive, rowsBeforeRun, splitBlocks, splitMedia, startLive, type RunEvent } from "./transcript"
 
 let id = 0
 const row = (over: Partial<TranscriptRow>): TranscriptRow => ({
@@ -67,4 +67,19 @@ it("rowsBeforeRun finds the message that started the run, not an older identical
 
 it("splitMedia extracts media lines outside code fences", () => {
   expect(splitMedia("Look\nMEDIA:/a/b c.png\n```\nMEDIA:/no.png\n```").map(p => p.kind)).toEqual(["markdown", "media", "markdown"])
+})
+
+describe("splitBlocks", () => {
+  it("cuts at new paragraphs and headings, and loses nothing", () => {
+    const text = "One.\n\nTwo\nstill two.\n\n## Three\n\n- a\n\n- b\n\n  inside b\n\nFour."
+    const blocks = splitBlocks(text)
+    expect(blocks).toHaveLength(4)
+    expect(blocks[2]).toContain("inside b")
+    expect(blocks.join("")).toBe(text)
+  })
+  it("never cuts inside a code fence, even one still streaming, or a text with link references", () => {
+    for (const text of ["```js\na\n\nb\n```", "~~~~\na\n\n~~~\n\nb", "- x\n  ```\na\n\nb", "See [x].\n\nMore.\n\n[x]: https://example.com"]) {
+      expect(splitBlocks(text), text).toEqual([text])
+    }
+  })
 })

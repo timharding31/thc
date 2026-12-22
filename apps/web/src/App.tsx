@@ -8,6 +8,7 @@ import { ApiError } from "./lib/api"
 import { useAppEvents, useStored } from "./lib/hooks"
 import { HomePage } from "./pages/HomePage"
 import { InboxPage } from "./pages/InboxPage"
+import { JobsPage } from "./pages/JobsPage"
 import { MemoryPage } from "./pages/MemoryPage"
 import { SettingsPage } from "./pages/SettingsPage"
 import { ThreadPage } from "./pages/ThreadPage"
@@ -61,6 +62,7 @@ function Main() {
           <Route index element={<HomePage onSearch={search} />} />
           <Route path="t/:id" element={<KeyedThread />} />
           <Route path="inbox" element={<InboxPage />} />
+          <Route path="jobs" element={<JobsPage />} />
           <Route path="memory" element={<MemoryPage />} />
           <Route path="settings" element={<SettingsPage theme={theme} onTheme={setTheme} />} />
           <Route path="*" element={<Navigate to="/" replace />} />

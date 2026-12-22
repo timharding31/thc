@@ -1,5 +1,5 @@
 import { Pressable } from "@thc/ui"
-import { Brain, Home, Inbox, Pin, Search, Settings, type LucideIcon } from "lucide-react"
+import { Brain, CalendarClock, Home, Inbox, Pin, Search, Settings, type LucideIcon } from "lucide-react"
 import { NavLink, Outlet, useMatch } from "react-router"
 import type { Thread } from "../lib/api"
 import { useInbox, usePrefetchThread, useThreads } from "../lib/hooks"
@@ -8,6 +8,7 @@ import { Avatar } from "./Bits"
 const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/", label: "Home", icon: Home },
   { to: "/inbox", label: "Inbox", icon: Inbox },
+  { to: "/jobs", label: "Jobs", icon: CalendarClock },
   { to: "/memory", label: "Memory", icon: Brain },
   { to: "/settings", label: "Settings", icon: Settings },
 ]

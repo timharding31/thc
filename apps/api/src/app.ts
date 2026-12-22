@@ -218,6 +218,19 @@ export function createApp({
     return c.json({ ok: true })
   })
 
+  api.get("/jobs", async c => c.json({ jobs: await hermes.jobs() }))
+  api.patch("/jobs/:id", async c => {
+    const patch = z
+      .strictObject({ name: z.string().trim().min(1).max(200).optional(), schedule: z.string().trim().min(1).max(200).optional(), prompt: z.string().max(5000).optional() })
+      .parse(await c.req.json())
+    await hermes.updateJob(c.req.param("id"), patch)
+    return c.json({ ok: true })
+  })
+  api.post("/jobs/:id/:action", async c => {
+    await hermes.jobAction(c.req.param("id"), z.enum(["pause", "resume", "run"]).parse(c.req.param("action")))
+    return c.json({ ok: true })
+  })
+
   const target = (value: string): MemoryTarget => {
     if (!Object.hasOwn(MEMORY_FILES, value)) throw new HermesError(404, "No such memory file")
     return value as MemoryTarget

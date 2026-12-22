@@ -1,12 +1,16 @@
 import { createHmac, randomUUID } from "node:crypto"
 import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs"
+import { once } from "node:events"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { text } from "node:stream/consumers"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createApp } from "./app"
 import { loadPersonas, type Config } from "./config"
 import { openDb } from "./db"
-import { HermesError, type Hermes, type HermesRun, type HermesSession } from "./hermes"
+import { createHermes, HermesError, type Hermes, type HermesRun, type HermesSession } from "./hermes"
 import { buildInstructions } from "./instructions"
 import type { Notification } from "./push"
 
@@ -249,6 +253,29 @@ describe("uploads", () => {
   it("takes files over the JSON limit, up to its own limit", async () => {
     expect((await upload("a.png", new Uint8Array(3 * 1024 * 1024))).status).toBe(201)
     expect((await upload("a.png", new Uint8Array(26 * 1024 * 1024))).status).toBe(413)
+  })
+})
+
+describe("jobs", () => {
+  it("maps Hermes jobs to what the app shows, and forwards only known edits and actions", async () => {
+    const base = { id: "j", name: "Job", prompt: null, schedule_display: "every 60m", enabled: true, state: "scheduled", next_run_at: null, last_run_at: null, last_error: null, live_execution: null }
+    const seen: [string, string, unknown][] = []
+    const upstream = createServer(async (req, res) => {
+      const body = await text(req)
+      seen.push([req.method!, req.url!, body && JSON.parse(body)])
+      res.end(JSON.stringify({ jobs: [base, { ...base, enabled: false, state: "paused" }, { ...base, enabled: false, state: "completed" }, { ...base, live_execution: {} }] }))
+    })
+    await once(upstream.listen(0, "127.0.0.1"), "listening")
+    Object.assign(hermes, createHermes({ hermesUrl: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`, hermesKey: "k" }))
+    const { jobs } = (await (await call("GET", "/api/jobs")).json()) as { jobs: { status: string; running: boolean }[] }
+    expect(jobs.map(j => [j.status, j.running])).toEqual([["active", false], ["paused", false], ["finished", false], ["active", true]])
+    seen.length = 0
+    expect((await call("PATCH", "/api/jobs/j", { schedule: "every 2h" })).status).toBe(200)
+    expect((await call("POST", "/api/jobs/j/pause")).status).toBe(200)
+    expect((await call("PATCH", "/api/jobs/j", { deliver: "elsewhere" })).status).toBe(400)
+    expect((await call("POST", "/api/jobs/j/delete")).status).toBe(400)
+    upstream.close()
+    expect(seen).toEqual([["PATCH", "/api/jobs/j", { schedule: "every 2h" }], ["POST", "/api/jobs/j/pause", ""]])
   })
 })
 
