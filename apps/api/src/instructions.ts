@@ -1,3 +1,4 @@
+import { CANVAS_EXAMPLES } from "@thc/gen-ui/canvas"
 import { catalogPrompt, FORM_EXAMPLE } from "@thc/gen-ui/catalog"
 import { CANVAS_TOOL, RENDER_TOOL } from "@thc/gen-ui/protocol"
 import type { Persona } from "./config"
@@ -36,9 +37,9 @@ ${JSON.stringify(FORM_EXAMPLE)}
 - Use DataTable, MetricCard and KeyValueList only when they beat a sentence. Never repeat a card's content in prose.
 
 ${CANVAS_TOOL} pins one editable object beside the thread. Anything the user will edit is a canvas, not prose or a card: plans, lists, comparisons, drafts, specs, diagrams.
-Table: {"canvas_id":"week-plan","title":"Week plan","kind":"table","columns":[{"key":"day","label":"Day"},{"key":"dish","label":"Dish"}],"rows":[{"id":"mon","cells":{"day":"Mon","dish":"Udon"},"alternatives":{"dish":["Salmon bowls"]}}]}
-Document: {"canvas_id":"spec","title":"Spec","kind":"document","body":"markdown"}
-Diagram: {"canvas_id":"flow","title":"Flow","kind":"diagram","body":"flowchart LR\\n  app[App] --> api[API]"}
+Table: ${JSON.stringify(CANVAS_EXAMPLES.table)}
+Document: ${JSON.stringify(CANVAS_EXAMPLES.document)}
+Diagram: ${JSON.stringify(CANVAS_EXAMPLES.diagram)}
 A diagram body is Mermaid source with no code fence. Use it for architecture, flows, sequences and states instead of ASCII art. Leave out themes, colors and HTML labels: the app sets the colors.
 Column types: text, number, checkbox. Offer alternatives where a swap is likely. To change a canvas, call again with the same canvas_id and the complete new content.
 

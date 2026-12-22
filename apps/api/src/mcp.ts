@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
-import { canvasInput, parseCanvas } from "@thc/gen-ui/canvas"
+import { CANVAS_EXAMPLES, canvasInput, parseCanvas } from "@thc/gen-ui/canvas"
 import { CATALOG_EXAMPLES, parseSpec, renderUiInput, type ComponentName, type ParseResult } from "@thc/gen-ui/catalog"
 import { z } from "zod"
 
@@ -17,12 +17,6 @@ export type Idea = z.infer<typeof ideaInput>
 // The SDK would reject a wrong shape with its own message before our parsers ran. This advertises the schema without enforcing it.
 const advertised = (schema: z.ZodType) => z.looseObject({}).meta(z.toJSONSchema(schema, { target: "draft-7", io: "input" }))
 
-const CANVAS_EXAMPLES = {
-  table: { canvas_id: "week-plan", title: "Week plan", kind: "table", columns: [{ key: "task", label: "Task" }], rows: [{ id: "r1", cells: { task: "Book the room" } }] },
-  document: { canvas_id: "draft", title: "Draft", kind: "document", body: "# Heading\n\nText" },
-  diagram: { canvas_id: "flow", title: "Flow", kind: "diagram", body: "flowchart LR\n  app[App] --> api[API]" },
-}
-
 function cardExamples(args: Record<string, unknown>, errors: string[]): object[] {
   const elements = Object.entries((args.elements ?? {}) as Record<string, { type: ComponentName }>)
   const failed = elements.filter(([key]) => errors.some(e => e.startsWith(`elements.${key}.props`)))
@@ -30,7 +24,8 @@ function cardExamples(args: Record<string, unknown>, errors: string[]): object[]
 }
 
 function canvasExamples({ kind }: Record<string, unknown>): object[] {
-  return kind === "table" || kind === "document" || kind === "diagram" ? [CANVAS_EXAMPLES[kind]] : Object.values(CANVAS_EXAMPLES)
+  const known = canvasInput.shape.kind.safeParse(kind)
+  return known.success ? [CANVAS_EXAMPLES[known.data]] : Object.values(CANVAS_EXAMPLES)
 }
 
 function reply<T>(result: ParseResult<T>, done: string, examples: (errors: string[]) => object[]) {

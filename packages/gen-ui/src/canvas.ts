@@ -37,6 +37,19 @@ export type Canvas =
   | { id: string; title: string; kind: "table"; columns: CanvasColumn[]; rows: CanvasRow[] }
   | { id: string; title: string; kind: "document" | "diagram"; body: string }
 
+/** One valid set_canvas call per kind. The prompt and the error replies show them. */
+export const CANVAS_EXAMPLES: Record<Canvas["kind"], z.input<typeof canvasInput>> = {
+  table: {
+    canvas_id: "week-plan",
+    title: "Week plan",
+    kind: "table",
+    columns: [{ key: "day", label: "Day" }, { key: "dish", label: "Dish" }],
+    rows: [{ id: "mon", cells: { day: "Mon", dish: "Udon" }, alternatives: { dish: ["Salmon bowls"] } }],
+  },
+  document: { canvas_id: "spec", title: "Spec", kind: "document", body: "markdown" },
+  diagram: { canvas_id: "flow", title: "Flow", kind: "diagram", body: "flowchart LR\n  app[App] --> api[API]" },
+}
+
 export function parseCanvas(input: unknown): ParseResult<Canvas> {
   const parsed = canvasInput.safeParse(input)
   if (!parsed.success) return { ok: false, errors: issues("", parsed.error) }
