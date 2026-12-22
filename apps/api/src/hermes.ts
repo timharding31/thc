@@ -1,20 +1,154 @@
-const HERMES_API_URL = (process.env.HERMES_API_URL || "http://127.0.0.1:8642").replace(/\/$/, "")
-const HERMES_API_KEY = process.env.HERMES_API_KEY || ""
+import type { ToolCallRow, TranscriptRow } from "@thc/gen-ui/protocol"
+import type { Config } from "./config"
 
-export function hermesConfig() {
-  return {
-    url: HERMES_API_URL,
-    configured: Boolean(HERMES_API_KEY),
+export interface HermesSession {
+  id: string
+  source: string
+  title: string | null
+  model: string | null
+  started_at: number
+  last_active?: number
+  ended_at: number | null
+  end_reason: string | null
+  message_count: number
+  preview?: string
+  parent_session_id: string | null
+  pinned: boolean
+  archived: boolean
+  hidden: boolean
+  is_internal_child: boolean
+}
+
+export interface Prompt {
+  kind: "approval" | "clarify"
+  prompt_id: string
+  execution_generation: number
+  command?: string
+  description?: string
+  question?: string
+  choices: string[]
+  multi_select?: boolean
+}
+
+export interface HermesRun {
+  run_id: string
+  status: string
+  session_id?: string
+  pending_controls?: Prompt[]
+  /** Steer text that arrived after the run's last step, so the agent never read it. */
+  pending_steer?: string
+  error?: string
+}
+
+export interface ModelProvider {
+  slug: string
+  name: string
+  authenticated: boolean
+  is_current: boolean
+  models: string[]
+}
+
+export class HermesError extends Error {
+  constructor(readonly status: number, message: string, readonly code?: string) {
+    super(message)
   }
 }
 
-export async function proxyToHermes(path: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers)
-  if (HERMES_API_KEY) {
-    headers.set("Authorization", `Bearer ${HERMES_API_KEY}`)
+export const TERMINAL = new Set(["completed", "failed", "cancelled", "interrupted"])
+
+export type Hermes = ReturnType<typeof createHermes>
+
+export function createHermes(config: Pick<Config, "hermesUrl" | "hermesKey">) {
+  async function raw(path: string, init: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(init.headers)
+    headers.set("Authorization", `Bearer ${config.hermesKey}`)
+    if (init.body) headers.set("Content-Type", "application/json")
+    try {
+      return await fetch(config.hermesUrl + path, { ...init, headers })
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") throw err
+      throw new HermesError(502, "Hermes is not reachable", "hermes_unreachable")
+    }
   }
-  if (!headers.has("Content-Type") && init.body) {
-    headers.set("Content-Type", "application/json")
+
+  async function json<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
+    const res = await raw(path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    })
+    const data = (await res.json().catch(() => null)) as { error?: { message?: string; code?: string } | string } | null
+    if (!res.ok) {
+      const error = data?.error
+      const message = typeof error === "string" ? error : error?.message
+      throw new HermesError(res.status, message || `Hermes returned ${res.status}`, typeof error === "object" ? error?.code : undefined)
+    }
+    return data as T
   }
-  return fetch(`${HERMES_API_URL}${path}`, { ...init, headers })
+
+  const s = (id: string) => `/api/sessions/${encodeURIComponent(id)}`
+  const r = (id: string) => `/v1/runs/${encodeURIComponent(id)}`
+
+  return {
+    async healthy(): Promise<boolean> {
+      try {
+        return (await raw("/health", { signal: AbortSignal.timeout(2000) })).ok
+      } catch {
+        return false
+      }
+    },
+    sessions: async (source: string, limit: number) =>
+      (await json<{ data: HermesSession[] }>("GET", `/api/sessions?source=${encodeURIComponent(source)}&limit=${limit}`)).data,
+    session: async (id: string) => (await json<{ session: HermesSession }>("GET", s(id))).session,
+    createSession: async (body: { title?: string }) =>
+      (await json<{ session: HermesSession }>("POST", "/api/sessions", body)).session,
+    patchSession: async (id: string, body: { title?: string; pinned?: boolean; archived?: boolean }) =>
+      (await json<{ session: HermesSession }>("PATCH", s(id), body)).session,
+    deleteSession: (id: string) => json<unknown>("DELETE", s(id)),
+    forkSession: async (id: string, title?: string) =>
+      (await json<{ session: HermesSession }>("POST", `${s(id)}/fork`, title ? { title } : {})).session,
+    setModel: (id: string, provider: string, model: string) => json<unknown>("POST", `${s(id)}/model`, { provider, model }),
+    async messages(id: string): Promise<TranscriptRow[]> {
+      const { data } = await json<{ data: (TranscriptRow & { content: unknown })[] }>("GET", `${s(id)}/messages`)
+      // Drop reasoning, provider signatures and usage: large, and the client has no use for them.
+      return data.map(m => ({
+        id: m.id,
+        role: m.role,
+        content: textOf(m.content),
+        tool_calls:
+          m.tool_calls?.map((c: ToolCallRow) => ({
+            id: c.id ?? c.call_id,
+            function: { name: c.function.name, arguments: c.function.arguments },
+          })) ?? null,
+        tool_call_id: m.tool_call_id,
+        tool_name: m.tool_name,
+        timestamp: m.timestamp,
+      }))
+    },
+    models: async () => (await json<{ providers: ModelProvider[]; model: string; provider: string }>("GET", "/api/model/options")),
+    startRun: (body: { input: string; session_id: string; instructions: string }, idempotencyKey: string) =>
+      json<{ run_id: string; status: string }>("POST", "/v1/runs", body, { "Idempotency-Key": idempotencyKey }),
+    run: (id: string) => json<HermesRun>("GET", r(id)),
+    events: (id: string, lastEventId: string | undefined, signal: AbortSignal) =>
+      raw(`${r(id)}/events`, { signal, headers: lastEventId ? { "Last-Event-ID": lastEventId } : {} }),
+    answer: (id: string, kind: "approval" | "clarify", promptId: string, generation: number, value: string) =>
+      json<{ status: string }>("POST", `${r(id)}/${kind}`, {
+        request_id: promptId,
+        execution_generation: generation,
+        [kind === "approval" ? "choice" : "answer"]: value,
+      }),
+    steer: (id: string, input: string) => json<{ accepted: boolean }>("POST", `${r(id)}/steer`, { input }),
+    stop: (id: string) => json<{ status: string }>("POST", `${r(id)}/stop`, {}),
+  }
+}
+
+export function textOf(content: unknown): string | null {
+  if (content === null || content === undefined) return null
+  if (typeof content === "string") return content
+  if (!Array.isArray(content)) return null
+  return content
+    .map(p => (p && typeof p === "object" && "text" in p ? String((p as { text: unknown }).text) : ""))
+    .filter(Boolean)
+    .join("\n")
 }

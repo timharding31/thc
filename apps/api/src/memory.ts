@@ -1,62 +1,61 @@
-import { readFile, writeFile, rename } from "node:fs/promises"
+import { createHash, randomUUID } from "node:crypto"
+import { readFile, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 
-const HERMES_HOME = process.env.HERMES_HOME || "/opt/data"
-const MEM_DIR = path.join(HERMES_HOME, "memories")
-const SEP = "\n§\n"
+const SEPARATOR = "\n§\n"
 
-export type MemoryTarget = "user" | "memory"
+export const MEMORY_FILES = {
+  user: { file: "USER.md", limit: 1375 },
+  memory: { file: "MEMORY.md", limit: 2200 },
+} as const
+export type MemoryTarget = keyof typeof MEMORY_FILES
 
-const LIMITS: Record<MemoryTarget, number> = {
-  user: 1375,
-  memory: 2200,
-}
-
-const FILES: Record<MemoryTarget, string> = {
-  user: path.join(MEM_DIR, "USER.md"),
-  memory: path.join(MEM_DIR, "MEMORY.md"),
-}
-
-export interface MemoryPayload {
+export interface MemoryDoc {
   target: MemoryTarget
-  file: string
   entries: string[]
   chars: number
   limit: number
+  /** Hash of the file as read. A write must send it back, because Hermes edits these files too. */
+  version: string
 }
 
-export async function readMemory(target: MemoryTarget): Promise<MemoryPayload> {
-  const file = FILES[target]
-  let raw = ""
+export class MemoryConflict extends Error {}
+export class MemoryInvalid extends Error {}
+
+const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16)
+
+async function readRaw(file: string): Promise<string> {
   try {
-    raw = await readFile(file, "utf8")
-  } catch {
-    raw = ""
-  }
-  const entries = raw
-    .split(/\n§\n/)
-    .map(s => s.trim())
-    .filter(Boolean)
-  const serialized = entries.join(SEP)
-  return {
-    target,
-    file,
-    entries,
-    chars: serialized.length,
-    limit: LIMITS[target],
+    return await readFile(file, "utf8")
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return ""
+    throw err
   }
 }
 
-export async function writeMemory(target: MemoryTarget, entries: string[]): Promise<MemoryPayload> {
+function toDoc(target: MemoryTarget, raw: string): MemoryDoc {
+  const entries = raw.split(SEPARATOR).map(s => s.trim()).filter(Boolean)
+  return { target, entries, chars: entries.join(SEPARATOR).length, limit: MEMORY_FILES[target].limit, version: hash(raw) }
+}
+
+export async function readMemory(dir: string, target: MemoryTarget): Promise<MemoryDoc> {
+  return toDoc(target, await readRaw(path.join(dir, MEMORY_FILES[target].file)))
+}
+
+export async function writeMemory(dir: string, target: MemoryTarget, entries: string[], version: string): Promise<MemoryDoc> {
+  const { file, limit } = MEMORY_FILES[target]
   const cleaned = entries.map(s => s.trim()).filter(Boolean)
-  const serialized = cleaned.join(SEP)
-  const limit = LIMITS[target]
-  if (serialized.length > limit) {
-    throw new Error(`Exceeds ${target} memory limit (${serialized.length}/${limit} chars)`)
+  if (cleaned.some(s => /^§$/m.test(s))) throw new MemoryInvalid("An entry cannot contain a line with only §")
+  const next = cleaned.join(SEPARATOR)
+  if (next.length > limit) throw new MemoryInvalid(`That is ${next.length} characters. The limit is ${limit}.`)
+  const full = path.join(dir, file)
+  if (hash(await readRaw(full)) !== version) throw new MemoryConflict("Hermes changed this file. Reload and try again.")
+  const tmp = `${full}.thc-${randomUUID()}`
+  try {
+    await writeFile(tmp, next, { mode: 0o600 })
+    await rename(tmp, full)
+  } finally {
+    await rm(tmp, { force: true })
   }
-  const file = FILES[target]
-  const tmp = `${file}.thc.tmp.${Date.now()}`
-  await writeFile(tmp, serialized, "utf8")
-  await rename(tmp, file)
-  return { target, file, entries: cleaned, chars: serialized.length, limit }
+  return toDoc(target, next)
 }

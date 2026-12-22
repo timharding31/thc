@@ -1,0 +1,56 @@
+{
+  "plugins": [
+    "typescript",
+    "react",
+    "jsx-a11y"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "jsx-a11y/no-autofocus": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "react/exhaustive-deps": "error",
+    "react/rules-of-hooks": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "apps/web/**/*.tsx",
+        "packages/gen-ui/**/*.tsx"
+      ],
+      "rules": {
+        "react/forbid-elements": [
+          "error",
+          {
+            "forbid": [
+              {
+                "element": "button",
+                "message": "Use the @thc/ui component"
+              },
+              {
+                "element": "input",
+                "message": "Use the @thc/ui component"
+              },
+              {
+                "element": "textarea",
+                "message": "Use the @thc/ui component"
+              },
+              {
+                "element": "select",
+                "message": "Use the @thc/ui component"
+              },
+              {
+                "element": "dialog",
+                "message": "Use the @thc/ui component"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "**/dist"
+  ]
+}

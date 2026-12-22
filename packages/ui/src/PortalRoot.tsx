@@ -1,33 +1,26 @@
-import { createContext, useContext, useRef, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 import type { ThemeId } from "./brand"
 
-const PortalRootContext = createContext<React.RefObject<HTMLDivElement | null> | null>(null)
+const PortalContext = createContext<HTMLElement | null>(null)
 
-export function usePortalContainer() {
-  return useContext(PortalRootContext)
+/** Portals mount inside the themed root, so sheets and menus inherit its tokens. */
+export function usePortalContainer(): HTMLElement | undefined {
+  return useContext(PortalContext) ?? undefined
 }
 
-/**
- * Mounts Base UI portals inside the themed root so popovers and sheets inherit
- * @hh/brand and Tokyo Night CSS custom properties cleanly.
- */
-export function ThemeRoot({
-  theme,
-  children,
-}: {
-  theme: ThemeId
-  children: ReactNode
-}) {
-  const portalRef = useRef<HTMLDivElement | null>(null)
+export function ThemeRoot({ theme, children }: { theme: ThemeId; children: ReactNode }) {
+  const [root, setRoot] = useState<HTMLElement | null>(null)
+
+  useEffect(() => {
+    // The page behind the root shows during overscroll and in the Android status bar.
+    document.documentElement.dataset.theme = theme
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg)
+  }, [theme])
+
   return (
-    <PortalRootContext.Provider value={portalRef}>
-      <div
-        data-theme={theme}
-        ref={portalRef}
-        className="min-h-dvh bg-[var(--bg)] text-[var(--fg)] antialiased selection:bg-[var(--wash-strong)]"
-      >
-        {children}
-      </div>
-    </PortalRootContext.Provider>
+    <div data-theme={theme} ref={setRoot} className="h-full bg-bg text-fg antialiased selection:bg-wash-strong">
+      <PortalContext.Provider value={root}>{children}</PortalContext.Provider>
+    </div>
   )
 }

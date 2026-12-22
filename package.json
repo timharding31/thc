@@ -2,15 +2,19 @@
   "name": "thc",
   "private": true,
   "version": "0.1.0",
-  "description": "Tim's Hermes Client — mobile-first PWA with Base UI, declarative Gen-UI, and Decision Inbox",
+  "description": "Tim's Hermes Client: a mobile-first web app for Hermes Agent",
   "type": "module",
   "scripts": {
     "dev:api": "pnpm --filter @thc/api dev",
     "dev:web": "pnpm --filter @thc/web dev",
-    "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck"
+    "build": "pnpm --filter @thc/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "lint": "oxlint && node scripts/check-colors.mjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
+    "oxlint": "^1.99.0",
     "typescript": "^5.8.3"
   }
 }

@@ -1,0 +1,67 @@
+import { readFileSync } from "node:fs"
+import { z } from "zod"
+
+const env = process.env
+
+function required(name: string): string {
+  const value = env[name]
+  if (!value) throw new Error(`${name} is not set`)
+  return value
+}
+
+export interface Config {
+  port: number
+  host: string
+  hermesUrl: string
+  hermesKey: string
+  webhookSecret: string
+  mcpToken: string
+  /** Tailscale logins allowed in. Tailscale Serve sets the identity header and strips any the client sent. */
+  allowedLogins: string[]
+  /** Local development only: skips the identity check. */
+  devNoAuth: boolean
+  dbPath: string
+  memoryDir: string
+  mediaRoots: string[]
+  webDist: string
+  pushContact: string
+}
+
+export function loadConfig(): Config {
+  const devNoAuth = env.THC_DEV_NO_AUTH === "1"
+  const allowedLogins = (env.THC_ALLOWED_LOGINS ?? "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean)
+  if (!devNoAuth && !allowedLogins.length) throw new Error("THC_ALLOWED_LOGINS is not set")
+  return {
+    port: Number(env.THC_PORT || 4101),
+    host: env.THC_HOST || "127.0.0.1",
+    hermesUrl: (env.HERMES_API_URL || "http://127.0.0.1:8642").replace(/\/$/, ""),
+    hermesKey: required("HERMES_API_KEY"),
+    webhookSecret: required("THC_WEBHOOK_SECRET"),
+    mcpToken: required("THC_MCP_TOKEN"),
+    allowedLogins,
+    devNoAuth,
+    dbPath: env.THC_DB || "./thc.db",
+    memoryDir: env.THC_MEMORY_DIR || "/opt/data/memories",
+    mediaRoots: (env.THC_MEDIA_ROOTS ?? "").split(",").map(s => s.trim()).filter(Boolean),
+    webDist: env.THC_WEB_DIST || new URL("../../web/dist", import.meta.url).pathname,
+    pushContact: env.THC_PUSH_CONTACT || "https://github.com/timharding31/thc",
+  }
+}
+
+const personaSchema = z.strictObject({
+  id: z.string().regex(/^[\w-]{1,40}$/),
+  name: z.string().min(1).max(40),
+  role: z.string().max(80),
+  avatar: z.string().startsWith("/avatars/"),
+  systemPrompt: z.string().max(8000).default(""),
+  defaultAssumptions: z.array(z.string().max(120)).max(6).default([]),
+  starters: z.array(z.string().max(200)).max(4).default([]),
+  model: z.strictObject({ provider: z.string(), model: z.string() }).optional(),
+})
+export type Persona = z.infer<typeof personaSchema>
+
+/** THC_PERSONAS_FILE holds private prompts. The repo ships generic examples only. */
+export function loadPersonas(): Persona[] {
+  const file = env.THC_PERSONAS_FILE || new URL("../personas.example.json", import.meta.url).pathname
+  return z.array(personaSchema).min(1).parse(JSON.parse(readFileSync(file, "utf8")))
+}

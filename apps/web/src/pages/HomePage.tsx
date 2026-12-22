@@ -1,0 +1,121 @@
+import { useQuery } from "@tanstack/react-query"
+import { Button, Pressable } from "@thc/ui"
+import { FileText, Search } from "lucide-react"
+import { useRef, useState } from "react"
+import { Link } from "react-router"
+import { Avatar, ErrorNote, SectionTitle } from "../components/Bits"
+import { Composer } from "../components/Composer"
+import { InboxCard } from "../components/InboxCard"
+import { ThreadStatus } from "../components/Shell"
+import { useStartThread } from "../lib/actions"
+import { api } from "../lib/api"
+import { timeAgo, useBootstrap, useInbox, useNow, usePersona, useStored, useThreads } from "../lib/hooks"
+
+const ROW = "flex items-center gap-3 px-3.5 py-2.5 outline-focus first:rounded-t-lg last:rounded-b-lg hover:bg-wash focus-visible:outline-2"
+const LIST = "divide-y divide-line rounded-lg border border-line bg-card shadow-card"
+
+export function HomePage({ onSearch }: { onSearch: () => void }) {
+  const now = useNow()
+  const boot = useBootstrap()
+  const threads = useThreads()
+  const inbox = useInbox()
+  const canvases = useQuery({ queryKey: ["threads", "canvases"], queryFn: api.canvases })
+  const [personaId, setPersonaId] = useStored("thc.persona", "")
+  const [draft, setDraft] = useStored("thc.draft.home", "")
+  const persona = usePersona(personaId)
+  const start = useStartThread()
+  const box = useRef<HTMLTextAreaElement>(null)
+  const [starting, setStarting] = useState(false)
+
+  const needs = inbox.data?.filter(i => i.bucket === "needs_you" && !i.resolvedAt) ?? []
+  const send = (text: string) => {
+    if (!persona || starting) return
+    setStarting(true)
+    start.mutate({ personaId: persona.id, text }, { onSuccess: () => setDraft(""), onSettled: () => setStarting(false) })
+  }
+
+  return (
+    <div className="flex h-full min-w-0 flex-1 flex-col">
+      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto grid max-w-2xl gap-6 px-4 py-5 [&>*]:min-w-0">
+          <ErrorNote error={boot.error ?? (boot.data && !boot.data.hermesReachable ? "Hermes is not responding" : null)} />
+          {needs.length > 0 && (
+            <section>
+              <SectionTitle>Needs your call</SectionTitle>
+              <div className="grid gap-2.5">{needs.slice(0, 3).map(i => <InboxCard key={i.id} item={i} compact />)}</div>
+              {needs.length > 3 && <Link to="/inbox" className="mt-2 inline-block text-sm font-medium text-brand-text">{needs.length - 3} more</Link>}
+            </section>
+          )}
+          <section>
+            <SectionTitle>Agents</SectionTitle>
+            <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2.5">
+              {boot.data?.personas.map(p => {
+                const on = p.id === persona?.id
+                return (
+                  <Pressable
+                    key={p.id}
+                    aria-pressed={on}
+                    onClick={() => {
+                      setPersonaId(p.id)
+                      box.current?.focus()
+                    }}
+                    className={`flex flex-col items-center gap-2 rounded-lg border bg-card px-2 py-3.5 shadow-card ${on ? "border-brand" : "border-line hover:border-line-strong"}`}
+                  >
+                    <img src={p.avatar} alt="" className="size-14 rounded-full" />
+                    <span className="text-sm font-semibold text-strong">{p.name}</span>
+                  </Pressable>
+                )
+              })}
+            </div>
+            {persona && persona.starters.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {persona.starters.map(s => (
+                  <Pressable key={s} disabled={starting} onClick={() => send(s)} className="rounded-full border border-line-strong px-3 py-1.5 text-[13px] font-medium text-strong hover:bg-wash pointer-coarse:py-2">
+                    {s}
+                  </Pressable>
+                ))}
+              </div>
+            )}
+          </section>
+          {Boolean(canvases.data?.length) && (
+            <section>
+              <SectionTitle>Canvases</SectionTitle>
+              <div className={LIST}>
+                {canvases.data?.map(c => (
+                  <Link key={`${c.sessionId}/${c.canvasId}`} to={`/t/${c.sessionId}?canvas=${c.canvasId}`} className={ROW}>
+                    <FileText className="size-4 text-dim" />
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong">{c.title}</span>
+                    <span className="text-xs text-faint">{timeAgo(c.updatedAt, now)}</span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+          {Boolean(threads.data?.length) && (
+            <section>
+              <div className="flex items-start justify-between">
+                <SectionTitle>Recent</SectionTitle>
+                <Button size="icon" variant="ghost" aria-label="Search threads" className="-mt-1.5" onClick={onSearch}><Search className="size-4" /></Button>
+              </div>
+              <div className={LIST}>
+                {threads.data?.slice(0, 8).map(t => (
+                  <Link key={t.id} to={`/t/${t.id}`} className={ROW}>
+                    <Avatar personaId={t.personaId} />
+                    <span className={`min-w-0 flex-1 truncate text-sm text-strong ${t.unread ? "font-bold" : "font-medium"}`}>{t.title}</span>
+                    <ThreadStatus thread={t} />
+                    <span className="text-xs text-faint">{timeAgo(t.updatedAt, now)}</span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+          <ErrorNote error={threads.error} />
+        </div>
+      </main>
+      <div className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-2 pb-3">
+        {start.error && <div className="mb-2"><ErrorNote error={start.error} /></div>}
+        <Composer ref={box} value={draft} onChange={setDraft} disabled={starting || !persona} onSend={() => send(draft.trim())} placeholder={persona ? `Message ${persona.name}` : "Message"} />
+      </div>
+    </div>
+  )
+}

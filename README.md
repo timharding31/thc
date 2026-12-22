@@ -1,15 +1,82 @@
-# THC — Tim's Hermes Client
+# THC: Tim's Hermes Client
 
-Mobile-first PWA client for Hermes built on `@base-ui/react`, Tailwind v4, `@hh/brand` light themes, and Tokyo Night dark mode (zero hard shadows).
+A mobile-first web app for [Hermes Agent](https://github.com/NousResearch/hermes-agent). It talks to a stock Hermes, with no fork or patches.
 
-## Packages
-- `packages/ui` (`@thc/ui`): Theme tokens (`Tokyo Night`, `Porcelain + Navy`, `Linen + Bottle`, `Antique + Tequila`), `ThemeRoot` (Base UI portal container), `Button`, `Badge`, `Sheet`.
-- `apps/api` (`@thc/api`): Thin Hono BFF proxying stock Hermes `/api/sessions` and `/v1/runs`, receiving HMAC-SHA256 `hooks.outbound` webhooks at `POST /api/webhooks/hermes`, and reading/editing `~/.hermes/memories/USER.md` and `MEMORY.md`.
-- `apps/web` (`@thc/web`): React 19 + Vite + Tailwind v4 PWA with Thread + Pinned Working Canvas, top-level Decision Inbox tab, 3 Beaujolais specialist personas (Hermes, Meals, Code), quiet run inspector, native approval/clarify UI, and Memory editor.
+- **Threads** stream live, survive reloads mid-run, and can be steered, stopped, forked, pinned and moved to another model.
+- **Cards** let the agent draw metrics, tables, choices, confirmations and editable assumptions in the thread.
+- **Canvas** pins one editable table or document beside the thread. Edits go back to the agent as diffs.
+- **Inbox** collects approvals and questions from every session, plus long runs, scheduled jobs and ideas. Approvals and questions from this app can be answered in place.
+- **Memory** edits Hermes' `USER.md` and `MEMORY.md`, and refuses to overwrite a change Hermes made meanwhile.
+- **Push notifications** arrive when a run finishes or needs an answer.
 
-## Local dev
-```bash
-pnpm install
-pnpm dev:api   # http://127.0.0.1:4101
-pnpm dev:web   # http://127.0.0.1:4100
+## How it fits together
+
 ```
+phone ── Tailscale Serve ── apps/api ── Hermes /v1/runs, /api/sessions
+                              │  ▲
+                 serves apps/web  └── Hermes: signed webhooks, MCP tools
+```
+
+| Path | What it is |
+|---|---|
+| `apps/web` | React app: Vite, Tailwind, Base UI |
+| `apps/api` | Hono server: identity check, Hermes proxy, webhooks, push, MCP tools |
+| `packages/gen-ui` | Card catalog, canvas model, and the protocol both sides share |
+| `packages/ui` | Theme tokens and base components |
+
+**The Hermes transcript is the only store for cards and canvases.** The agent's tool calls hold what it drew. The user's taps and edits are `[[thc {...}]]` lines at the top of their messages. Folding the transcript rebuilds the interface, so forks and reloads cannot drift. The app's own SQLite file holds only persona tags, run ids, inbox state and push subscriptions.
+
+## Security
+
+- Tailscale Serve sets `Tailscale-User-Login`, and the API accepts only the logins in `THC_ALLOWED_LOGINS`. **Publish the port on loopback only**, because anyone who can reach it directly can forge that header.
+- Webhooks need a valid HMAC signature and are checked for age and replay. The MCP endpoint needs a bearer token.
+- Agent output renders as markdown without raw HTML. The content security policy blocks remote images and scripts, so a prompt-injected reply cannot leak data through an image URL.
+- Files are served only from `THC_MEDIA_ROOTS`.
+
+## Run it
+
+```bash
+cp .env.example .env   # fill it in
+pnpm install
+set -a; . ./.env; set +a
+pnpm dev:api           # http://127.0.0.1:4101
+pnpm dev:web           # http://127.0.0.1:4100
+pnpm check             # lint, types, tests, build
+```
+
+For production, build the `Dockerfile`, publish `127.0.0.1:4101`, mount a volume at `/data`, then run:
+
+```bash
+tailscale serve --bg --https=443 http://127.0.0.1:4101
+```
+
+Installing the app and push notifications both need HTTPS.
+
+## Connect Hermes
+
+Put `API_SERVER_KEY`, `THC_WEBHOOK_SECRET` and `THC_MCP_TOKEN` in Hermes' `.env`, add this to its `config.yaml`, and restart it:
+
+```yaml
+platform_toolsets:
+  api_server: [hermes-api-server, clarify]
+  signal: [hermes-signal, no_mcp]   # cards draw only in this app
+
+hooks:
+  outbound:
+    - name: thc
+      url: http://127.0.0.1:4101/api/webhooks/hermes
+      events: [on_session_prompt, on_session_prompt_settled, on_session_end]
+      secret_env: THC_WEBHOOK_SECRET
+
+mcp_servers:
+  thc:
+    url: http://127.0.0.1:4101/mcp
+    headers:
+      Authorization: "Bearer ${THC_MCP_TOKEN}"
+```
+
+Things learned from Hermes 1.0.4:
+
+- `/v1/runs` ignores a session's stored `system_prompt`. The persona is sent as `instructions` with every run.
+- API sessions do not get the `clarify` tool unless `platform_toolsets` adds it.
+- A steer that arrives after the last step comes back as `pending_steer`. The API sends it as the next message.

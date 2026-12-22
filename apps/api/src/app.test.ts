@@ -1,0 +1,254 @@
+import { createHmac, randomUUID } from "node:crypto"
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createApp } from "./app"
+import { loadPersonas, type Config } from "./config"
+import { openDb } from "./db"
+import { HermesError, type Hermes, type HermesRun, type HermesSession } from "./hermes"
+import { buildInstructions } from "./instructions"
+import type { Notification } from "./push"
+
+const ME = "me@example.com"
+let dir: string
+let sessions: Map<string, HermesSession>
+let runs: Map<string, HermesRun>
+let sent: Notification[]
+let hermes: Hermes
+let server: ReturnType<typeof createApp>
+let started: { input: string; instructions: string }[]
+
+function session(id: string, over: Partial<HermesSession> = {}): HermesSession {
+  return {
+    id, source: "api_server", title: `Title ${id}`, model: "m", started_at: 1, last_active: 1, ended_at: null, end_reason: null,
+    message_count: 1, preview: "", parent_session_id: null, pinned: false, archived: false, hidden: false, is_internal_child: false, ...over,
+  }
+}
+
+beforeEach(() => {
+  vi.useRealTimers()
+  dir = mkdtempSync(path.join(tmpdir(), "thc-"))
+  mkdirSync(path.join(dir, "memories"))
+  mkdirSync(path.join(dir, "media"))
+  sessions = new Map()
+  runs = new Map()
+  sent = []
+  started = []
+  const find = async (id: string) => {
+    const s = sessions.get(id)
+    if (!s) throw new HermesError(404, "Session not found")
+    return s
+  }
+  hermes = {
+    healthy: async () => true,
+    sessions: async (source: string) => [...sessions.values()].filter(s => s.source === source),
+    session: find,
+    createSession: async () => {
+      const s = session(`s${sessions.size + 1}`, { message_count: 0 })
+      sessions.set(s.id, s)
+      return s
+    },
+    patchSession: find,
+    deleteSession: async (id: string) => sessions.delete(id),
+    forkSession: async (id: string) => {
+      const s = session(`${id}-fork`, { parent_session_id: id })
+      sessions.set(s.id, s)
+      return s
+    },
+    setModel: async () => ({}),
+    messages: async () => [{ id: 1, role: "assistant", content: "**All** done", tool_calls: null, tool_call_id: null, tool_name: null, timestamp: 5 }],
+    models: async () => ({ providers: [], model: "m", provider: "p" }),
+    startRun: async (body: { input: string; instructions: string }) => {
+      started.push(body)
+      const id = `run_${runs.size + 1}`
+      runs.set(id, { run_id: id, status: "running", pending_controls: [] })
+      return { run_id: id, status: "started" }
+    },
+    run: async (id: string) => runs.get(id)!,
+    events: async () => new Response("nope", { status: 404 }),
+    answer: async () => ({ status: "resolved" }),
+    steer: async () => ({ accepted: true }),
+    stop: async () => ({ status: "stopping" }),
+  } as unknown as Hermes
+  const config: Config = {
+    port: 0, host: "", hermesUrl: "", hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [ME], devNoAuth: false,
+    dbPath: ":memory:", memoryDir: path.join(dir, "memories"), mediaRoots: [path.join(dir, "media")], webDist: dir, pushContact: "https://example.com",
+  }
+  const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async (n: Notification) => (sent.push(n), 1) }
+  server = createApp({ config, db: openDb(":memory:"), hermes, personas: loadPersonas(), push })
+})
+
+const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) =>
+  server.app.request(url, {
+    method,
+    headers: { "Tailscale-User-Login": ME, "X-THC": "1", "Content-Type": "application/json", ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+async function hook(event: string, sessionId: string, extra: Record<string, unknown>, over: Record<string, unknown> = {}, secret = "hook") {
+  const raw = JSON.stringify({ hook_event_name: event, delivery_id: randomUUID(), timestamp: new Date().toISOString(), session_id: sessionId, extra, ...over })
+  const sig = "sha256=" + createHmac("sha256", secret).update(raw).digest("hex")
+  const res = await server.app.request("/api/webhooks/hermes", { method: "POST", body: raw, headers: { "X-Hermes-Signature-256": sig } })
+  await server.inbox.idle()
+  return res
+}
+const inbox = async () => ((await (await call("GET", "/api/inbox")).json()) as { items: { id: string; kind: string; resolvedAt: number | null; runId: string | null }[] }).items
+
+describe("access", () => {
+  it("needs an allowed Tailscale login", async () => {
+    expect((await server.app.request("/api/threads")).status).toBe(403)
+    expect((await call("GET", "/api/threads", undefined, { "Tailscale-User-Login": "other@example.com" })).status).toBe(403)
+    expect((await call("GET", "/api/threads")).status).toBe(200)
+  })
+  it("rejects writes without the custom header", async () => {
+    const res = await server.app.request("/api/push/test", { method: "POST", headers: { "Tailscale-User-Login": ME } })
+    expect(res.status).toBe(403)
+  })
+  it("never sends persona prompts to the browser", async () => {
+    expect(await (await call("GET", "/api/bootstrap")).text()).not.toContain("systemPrompt")
+  })
+})
+
+describe("threads", () => {
+  it("creates a tagged thread and sends the persona with the run", async () => {
+    const { thread } = (await (await call("POST", "/api/threads", { personaId: "meals" })).json()) as { thread: { id: string } }
+    const res = await call("POST", `/api/threads/${thread.id}/messages`, { text: "Plan dinner", clientId: "client-0001" })
+    expect(res.status).toBe(202)
+    expect(started[0].instructions).toContain("meal-planning specialist")
+    const detail = (await (await call("GET", `/api/threads/${thread.id}`)).json()) as { thread: { personaId: string; running: boolean }; activeRun: { input: string } }
+    expect(detail.thread).toMatchObject({ personaId: "meals", running: true })
+    expect(detail.activeRun.input).toBe("Plan dinner")
+  })
+  it("keeps the persona on forks and on compacted sessions", async () => {
+    const { thread } = (await (await call("POST", "/api/threads", { personaId: "code" })).json()) as { thread: { id: string } }
+    const fork = (await (await call("POST", `/api/threads/${thread.id}/fork`)).json()) as { thread: { personaId: string } }
+    expect(fork.thread.personaId).toBe("code")
+    sessions.set("tip", session("tip", { parent_session_id: thread.id }))
+    const { threads } = (await (await call("GET", "/api/threads")).json()) as { threads: { id: string; personaId: string }[] }
+    expect(threads.find(t => t.id === "tip")?.personaId).toBe("code")
+  })
+  it("will not write into a Signal conversation", async () => {
+    sessions.set("sig", session("sig", { source: "signal" }))
+    expect((await call("POST", "/api/threads/sig/messages", { text: "hi", clientId: "client-0002" })).status).toBe(409)
+    expect(started).toEqual([])
+  })
+  it("sends a steer that came too late as the next message, once", async () => {
+    sessions.set("s", session("s"))
+    await call("POST", "/api/threads/s/messages", { text: "go", clientId: "client-0003" })
+    Object.assign(runs.get("run_1")!, { status: "completed", pending_steer: "shorter please" })
+    await call("GET", "/api/threads/s")
+    await call("GET", "/api/threads/s")
+    expect(started.map(s => s.input)).toEqual(["go", "shorter please"])
+  })
+  it("documents every tool in the instructions", () => {
+    const text = buildInstructions(loadPersonas()[0])
+    for (const word of ["mcp__thc__render_ui", "mcp__thc__set_canvas", "ConfirmCard", "AssumptionStrip"]) expect(text).toContain(word)
+  })
+})
+
+describe("webhooks", () => {
+  const opened = { kind: "approval", prompt_id: "p1", execution_generation: 2, params: { command: "rm x", choices: ["once", "deny"] } }
+
+  it("rejects bad signatures, replays and stale deliveries", async () => {
+    expect((await hook("on_session_end", "a", {}, {}, "wrong")).status).toBe(401)
+    expect((await hook("on_session_end", "a", {}, { timestamp: "2020-01-01T00:00:00Z" })).status).toBe(400)
+    expect((await hook("on_session_end", "a", {}, { timestamp: "garbage" })).status).toBe(400)
+    await hook("on_session_end", "a", {}, { delivery_id: "same" })
+    expect(await (await hook("on_session_end", "a", {}, { delivery_id: "same" })).json()).toEqual({ result: "duplicate" })
+  })
+  it("opens a prompt with a push, links its run, and closes it when settled", async () => {
+    const { thread } = (await (await call("POST", "/api/threads", { personaId: "code" })).json()) as { thread: { id: string } }
+    await call("POST", `/api/threads/${thread.id}/messages`, { text: "go", clientId: "client-0003" })
+    runs.get("run_1")!.pending_controls = [{ kind: "approval", prompt_id: "p1", execution_generation: 2, choices: ["once", "deny"] }]
+    await hook("on_session_prompt", thread.id, opened)
+    expect(sent).toMatchObject([{ title: "Approve a command?", body: "rm x", url: `/t/${thread.id}` }])
+    expect(await inbox()).toMatchObject([{ id: "p1", kind: "approval", resolvedAt: null, runId: "run_1" }])
+    await hook("on_session_prompt_settled", thread.id, { prompt_id: "p1" })
+    expect((await inbox())[0].resolvedAt).not.toBeNull()
+  })
+  it("closes a prompt whose run ended even if the settled event was lost", async () => {
+    sessions.set("s", session("s"))
+    await hook("on_session_prompt", "s", opened)
+    expect((await inbox())[0].resolvedAt).not.toBeNull()
+  })
+  it("shows Signal prompts without a second push", async () => {
+    sessions.set("sig", session("sig", { source: "signal" }))
+    await hook("on_session_prompt", "sig", opened)
+    expect(await inbox()).toHaveLength(1)
+    expect(sent).toEqual([])
+  })
+  it("reports cron results but not suppressed ones, and strips markdown", async () => {
+    sessions.set("c1", session("c1", { source: "cron" }))
+    sessions.set("c2", session("c2", { source: "cron", end_reason: "cron_suppressed" }))
+    await hook("on_session_end", "c1", { platform: "cron", completed: true })
+    await hook("on_session_end", "c2", { platform: "cron", completed: true })
+    expect(sent.map(n => n.body)).toEqual(["All done"])
+    expect(await inbox()).toMatchObject([{ kind: "finished" }])
+  })
+  it("ignores finished Signal turns and subagents", async () => {
+    sessions.set("sig", session("sig", { source: "signal" }))
+    sessions.set("kid", session("kid", { source: "subagent", is_internal_child: true }))
+    await hook("on_session_end", "sig", { platform: "signal", completed: true })
+    await hook("on_session_end", "kid", { platform: "api_server", completed: true })
+    expect(sent).toEqual([])
+  })
+}, 20_000)
+
+describe("memory", () => {
+  it("refuses to overwrite a change Hermes made, and enforces the limit", async () => {
+    const file = path.join(dir, "memories", "USER.md")
+    writeFileSync(file, "one\n§\ntwo")
+    const doc = (await (await call("GET", "/api/memory/user")).json()) as { entries: string[]; version: string }
+    expect(doc.entries).toEqual(["one", "two"])
+    expect((await call("PUT", "/api/memory/user", { entries: ["x".repeat(1400)], version: doc.version })).status).toBe(400)
+    writeFileSync(file, "one\n§\ntwo\n§\nthree")
+    expect((await call("PUT", "/api/memory/user", { entries: ["one"], version: doc.version })).status).toBe(409)
+    expect((await call("GET", "/api/memory/toString")).status).toBe(404)
+  })
+})
+
+describe("media", () => {
+  it("serves allowed files only", async () => {
+    const media = path.join(dir, "media")
+    writeFileSync(path.join(media, "a.png"), "png")
+    writeFileSync(path.join(dir, "secret.txt"), "secret")
+    writeFileSync(path.join(media, "page.html"), "<script>")
+    symlinkSync(path.join(dir, "secret.txt"), path.join(media, "link.txt"))
+    const get = async (p: string) => (await call("GET", `/api/media?path=${encodeURIComponent(p)}`)).status
+    expect(await get(path.join(media, "a.png"))).toBe(200)
+    for (const p of [path.join(media, "../secret.txt"), path.join(media, "link.txt"), path.join(media, "page.html"), "a.png", media]) {
+      expect(await get(p), p).toBe(404)
+    }
+  })
+})
+
+describe("mcp", () => {
+  const rpc = (body: unknown, token = "tok") =>
+    server.app.request("/mcp", {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    })
+  const tool = (name: string, args: unknown) => rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })
+
+  it("needs the token", async () => {
+    expect((await rpc({}, "nope")).status).toBe(401)
+  })
+  it("accepts valid cards and explains invalid ones", async () => {
+    const ok = await (await tool("render_ui", { root: "a", elements: { a: { type: "MetricCard", props: { label: "x", value: "1" } } } })).json()
+    expect(ok).toMatchObject({ result: { content: [{ text: "Shown to the user." }] } })
+    const bad = JSON.stringify(await (await tool("render_ui", { root: "a", elements: { a: { type: "MetricCard", props: { label: "x" } } } })).json())
+    expect(bad).toContain("elements.a.props.value")
+  })
+  it("adds an idea to the inbox once, and rejects unsafe links", async () => {
+    const idea = { idea_id: "star:1", title: "Try it", summary: "s", target: "thc", proposal: "p", sources: [{ url: "https://example.com", title: "x" }] }
+    await tool("raise_idea", idea)
+    expect((await inbox())[0]).toMatchObject({ id: "idea:star:1", kind: "idea", idea: { target: "thc" } })
+    await call("POST", "/api/inbox/idea%3Astar%3A1/resolve")
+    expect(JSON.stringify(await (await tool("raise_idea", idea)).json())).toContain("Already")
+    expect((await inbox())[0].resolvedAt).not.toBeNull()
+    await tool("raise_idea", { ...idea, idea_id: "2", sources: [{ url: "javascript:alert(1)", title: "x" }] })
+    expect(await inbox()).toHaveLength(1)
+  })
+})

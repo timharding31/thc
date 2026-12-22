@@ -1,15 +1,35 @@
 {
-  "name": "THC — Tim's Hermes Client",
+  "id": "/",
+  "name": "THC",
   "short_name": "THC",
+  "description": "Tim's Hermes Client",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#16161e",
   "theme_color": "#16161e",
   "icons": [
     {
-      "src": "/avatars/hermes-blue.jpg",
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/jpeg"
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Inbox",
+      "url": "/inbox"
     }
   ]
 }

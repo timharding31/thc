@@ -1,0 +1,221 @@
+import type { TranscriptRow } from "@thc/gen-ui/protocol"
+import { decodeMessage, foldTranscript } from "@thc/gen-ui/protocol"
+import type { Persona } from "./config"
+import { now, type Db } from "./db"
+import type { EventBus } from "./events"
+import { HermesError, TERMINAL, type Hermes, type HermesSession, type Prompt } from "./hermes"
+import { buildInstructions } from "./instructions"
+
+export interface ThreadSummary {
+  id: string
+  title: string
+  preview: string
+  personaId: string
+  model: string | null
+  source: "app" | "signal"
+  updatedAt: number
+  running: boolean
+  unread: boolean
+  pinned: boolean
+  archived: boolean
+  parentId: string | null
+}
+
+export interface ActiveRun {
+  runId: string
+  input: string
+  startedAt: number
+  status: string
+  prompts: Prompt[]
+}
+
+export interface ThreadDetail {
+  thread: ThreadSummary
+  messages: TranscriptRow[]
+  activeRun: ActiveRun | null
+}
+
+interface ThreadRow {
+  session_id: string
+  persona_id: string
+  provider: string | null
+  model: string | null
+  seen_at: number
+}
+
+interface RunRow {
+  run_id: string
+  session_id: string
+  input: string
+  started_at: number
+  ended_at: number | null
+}
+
+export type Threads = ReturnType<typeof createThreads>
+
+export function createThreads(db: Db, hermes: Hermes, personas: Persona[], bus: EventBus) {
+  const getThread = db.prepare("SELECT * FROM threads WHERE session_id = ?")
+  const openRuns = db.prepare("SELECT * FROM runs WHERE session_id = ? AND ended_at IS NULL ORDER BY started_at DESC")
+  const endRun = db.prepare("UPDATE runs SET ended_at = ? WHERE run_id = ? AND ended_at IS NULL")
+  const upsert = db.prepare(
+    "INSERT INTO threads (session_id, persona_id, provider, model, seen_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (session_id) DO NOTHING",
+  )
+
+  const rowFor = (id: string) => getThread.get(id) as ThreadRow | undefined
+  const personaById = (id: string | undefined) => personas.find(p => p.id === id) ?? personas[0]
+
+  /** Hermes gives a compacted conversation a new id. The new row takes over its parent's settings. */
+  function ensureRow(session: HermesSession): ThreadRow | undefined {
+    const own = rowFor(session.id)
+    if (own || !session.parent_session_id) return own
+    const parent = rowFor(session.parent_session_id)
+    if (!parent) return undefined
+    upsert.run(session.id, parent.persona_id, parent.provider, parent.model, parent.seen_at)
+    return rowFor(session.id)
+  }
+
+  function summarize(session: HermesSession): ThreadSummary {
+    const row = ensureRow(session)
+    const updatedAt = session.last_active ?? session.started_at
+    const running = (openRuns.all(session.id) as unknown as RunRow[]).length > 0
+    const preview = decodeMessage(session.preview ?? "").text.trim()
+    return {
+      id: session.id,
+      title: session.title || preview.slice(0, 60) || "New thread",
+      preview,
+      personaId: personaById(row?.persona_id).id,
+      model: row?.model ?? session.model,
+      source: session.source === "signal" ? "signal" : "app",
+      updatedAt,
+      running,
+      unread: Boolean(row && !running && updatedAt > row.seen_at + 1),
+      pinned: session.pinned,
+      archived: session.archived,
+      parentId: session.parent_session_id,
+    }
+  }
+
+  async function start(sessionId: string, text: string, key: string): Promise<string> {
+    const instructions = buildInstructions(personaById(rowFor(sessionId)?.persona_id))
+    const run = await hermes.startRun({ input: text, session_id: sessionId, instructions }, key)
+    db.prepare("INSERT OR IGNORE INTO runs (run_id, session_id, input, started_at) VALUES (?, ?, ?, ?)").run(run.run_id, sessionId, text, now())
+    return run.run_id
+  }
+
+  function indexCanvases(sessionId: string, messages: TranscriptRow[]) {
+    const { canvases } = foldTranscript(messages)
+    const at = messages.at(-1)?.timestamp ?? now()
+    db.prepare("DELETE FROM canvases WHERE session_id = ?").run(sessionId)
+    const insert = db.prepare("INSERT INTO canvases (session_id, canvas_id, title, updated_at) VALUES (?, ?, ?, ?)")
+    for (const c of Object.values(canvases)) insert.run(sessionId, c.id, c.title, at)
+  }
+
+  async function activeRun(sessionId: string): Promise<ActiveRun | null> {
+    let active: ActiveRun | null = null
+    for (const row of openRuns.all(sessionId) as unknown as RunRow[]) {
+      try {
+        const run = await hermes.run(row.run_id)
+        if (TERMINAL.has(run.status)) {
+          const first = endRun.run(now(), row.run_id).changes > 0
+          // A steer that came too late becomes the next message. After Stop it is dropped.
+          if (first && run.status === "completed" && run.pending_steer) {
+            const next = await start(sessionId, run.pending_steer, `steer-${row.run_id}`)
+            active = { runId: next, input: run.pending_steer, startedAt: now(), status: "running", prompts: [] }
+          }
+        }
+        // Hermes runs a session's turns in order, so the oldest open run is the live one.
+        else active = { runId: row.run_id, input: row.input, startedAt: row.started_at, status: run.status, prompts: run.pending_controls ?? [] }
+      } catch (err) {
+        if (err instanceof HermesError && err.status === 404) endRun.run(now(), row.run_id)
+        else throw err
+      }
+    }
+    return active
+  }
+
+  const changed = (sessionId: string) => {
+    bus.emit({ type: "threads" })
+    bus.emit({ type: "thread", sessionId })
+  }
+
+  return {
+    summarize,
+    activeRun,
+    indexCanvases,
+    canvases: () =>
+      db.prepare("SELECT session_id AS sessionId, canvas_id AS canvasId, title, updated_at AS updatedAt FROM canvases ORDER BY updated_at DESC LIMIT 6").all(),
+    async list(): Promise<ThreadSummary[]> {
+      const [app, signal] = await Promise.all([hermes.sessions("api_server", 100), hermes.sessions("signal", 20)])
+      return [...app, ...signal]
+        .filter(s => !s.hidden && !s.is_internal_child && !s.archived && (s.message_count > 0 || rowFor(s.id)))
+        .map(summarize)
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
+    },
+    async get(id: string): Promise<ThreadDetail> {
+      // Read the run first: if it ends in between, the messages already include its result.
+      const run = await activeRun(id)
+      const [session, messages] = await Promise.all([hermes.session(id), hermes.messages(id)])
+      indexCanvases(id, messages)
+      return {
+        thread: summarize({ ...session, last_active: messages.at(-1)?.timestamp ?? session.started_at }),
+        messages: messages.filter(m => m.role !== "session_meta" && m.role !== "system"),
+        activeRun: run,
+      }
+    },
+    async create(personaId: string, model?: { provider: string; model: string }): Promise<ThreadSummary> {
+      const persona = personas.find(p => p.id === personaId)
+      if (!persona) throw new HermesError(400, "Unknown persona")
+      const session = await hermes.createSession({})
+      const pick = model ?? persona.model
+      if (pick) await hermes.setModel(session.id, pick.provider, pick.model)
+      upsert.run(session.id, persona.id, pick?.provider ?? null, pick?.model ?? null, now())
+      bus.emit({ type: "threads" })
+      return summarize(session)
+    },
+    async fork(id: string): Promise<ThreadSummary> {
+      const row = rowFor(id)
+      const session = await hermes.forkSession(id)
+      upsert.run(session.id, personaById(row?.persona_id).id, row?.provider ?? null, row?.model ?? null, now())
+      if (row?.provider && row.model) await hermes.setModel(session.id, row.provider, row.model)
+      bus.emit({ type: "threads" })
+      return summarize(session)
+    },
+    async update(id: string, patch: { title?: string; pinned?: boolean; archived?: boolean }) {
+      await hermes.patchSession(id, patch)
+      changed(id)
+    },
+    async remove(id: string) {
+      await hermes.deleteSession(id)
+      for (const table of ["threads", "runs", "inbox", "canvases"]) db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(id)
+      bus.emit({ type: "threads" })
+      bus.emit({ type: "inbox" })
+    },
+    async setModel(id: string, provider: string, model: string) {
+      await hermes.setModel(id, provider, model)
+      upsert.run(id, personas[0].id, provider, model, now())
+      db.prepare("UPDATE threads SET provider = ?, model = ? WHERE session_id = ?").run(provider, model, id)
+      changed(id)
+    },
+    async send(id: string, text: string, clientId: string): Promise<{ runId: string }> {
+      const session = await hermes.session(id)
+      if (session.source !== "api_server") throw new HermesError(409, "This thread belongs to Signal. Reply there.")
+      if (!ensureRow(session)) upsert.run(id, personas[0].id, null, null, now())
+      const runId = await start(id, text, clientId)
+      changed(id)
+      return { runId }
+    },
+    seen(id: string) {
+      db.prepare("UPDATE threads SET seen_at = ? WHERE session_id = ?").run(now(), id)
+      const { changes } = db
+        .prepare("UPDATE inbox SET resolved_at = ? WHERE session_id = ? AND bucket = 'worth_seeing' AND resolved_at IS NULL")
+        .run(now(), id)
+      bus.emit({ type: "threads" })
+      if (changes) bus.emit({ type: "inbox" })
+    },
+    runSession: (runId: string) =>
+      (db.prepare("SELECT session_id FROM runs WHERE run_id = ?").get(runId) as { session_id: string } | undefined)?.session_id,
+    latestRun: (sessionId: string) =>
+      db.prepare("SELECT * FROM runs WHERE session_id = ? ORDER BY started_at DESC LIMIT 1").get(sessionId) as unknown as RunRow | undefined,
+    changed,
+  }
+}

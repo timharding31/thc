@@ -1,0 +1,84 @@
+import type { CanvasEdit } from "@thc/gen-ui/canvas"
+import { describeEdit } from "@thc/gen-ui/canvas"
+import type { CardAction, TranscriptState, UserAction } from "@thc/gen-ui/protocol"
+import { GenUi } from "@thc/gen-ui/react"
+import { Pressable } from "@thc/ui"
+import { PanelRight } from "lucide-react"
+import { memo } from "react"
+import type { ClarifyAnswer, Part, Turn } from "../lib/transcript"
+import { Markdown } from "./Markdown"
+import { RunInspector } from "./RunInspector"
+
+export interface TurnContext {
+  state: TranscriptState
+  busy: boolean
+  pending: ReadonlySet<string>
+  onAction: (action: CardAction, summary: string) => void
+  onOpenCanvas: (id: string) => void
+}
+
+const isEdit = (a: UserAction): a is CanvasEdit => "canvas" in a
+
+export function UserBubble({ text, actions, state, waiting = false }: { text: string; actions: UserAction[]; state: TranscriptState; waiting?: boolean }) {
+  const edits = actions.filter(isEdit)
+  return (
+    <div className={`ml-auto w-fit max-w-[85%] rounded-[18px] rounded-br-[5px] border border-line bg-raised px-4 py-2.5 text-[15px] leading-6 text-strong ${waiting ? "opacity-65" : ""}`}>
+      {edits.length > 0 && (
+        <ul className={`text-[13px] text-dim ${text.trim() ? "mb-1.5 border-b border-line pb-1.5" : ""}`}>
+          {edits.map((e, i) => <li key={i} className="break-words">{describeEdit(e, state.canvases[e.canvas])}</li>)}
+        </ul>
+      )}
+      <span className="break-words whitespace-pre-wrap">{text.trim()}</span>
+    </div>
+  )
+}
+
+function Answers({ answers }: { answers: ClarifyAnswer[] }) {
+  return (
+    <dl className="grid gap-1.5 text-sm">
+      {answers.map((a, i) => (
+        <div key={i} className="flex flex-wrap items-baseline gap-x-2">
+          <dt className="text-dim">{a.question}</dt>
+          <dd className="font-semibold text-strong">{a.answer || "Skipped"}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function PartView({ part, ctx }: { part: Part; ctx: TurnContext }) {
+  switch (part.kind) {
+    case "text":
+      return <Markdown text={part.text} />
+    case "steer":
+      return <UserBubble text={part.text} actions={part.actions} state={ctx.state} />
+    case "answers":
+      return part.answers.some(a => a.answer !== null) ? <Answers answers={part.answers} /> : null
+    case "card": {
+      const card = ctx.state.cards[part.callId]
+      return card ? <GenUi cardId={part.callId} state={card} busy={ctx.busy} pending={ctx.pending} onAction={ctx.onAction} /> : null
+    }
+    case "canvas": {
+      const canvas = ctx.state.canvases[ctx.state.canvasCalls[part.callId]]
+      return canvas ? (
+        <Pressable
+          onClick={() => ctx.onOpenCanvas(canvas.id)}
+          className="flex w-full items-center gap-3 rounded-lg border border-line bg-card px-4 py-3 shadow-card hover:border-line-strong sm:w-fit sm:min-w-72"
+        >
+          <PanelRight className="size-4 text-brand-text" />
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-strong">{canvas.title}</span>
+        </Pressable>
+      ) : null
+    }
+  }
+}
+
+export const TurnView = memo(function TurnView({ turn, ctx, running = false }: { turn: Turn; ctx: TurnContext; running?: boolean }) {
+  if (turn.role === "user") return <UserBubble text={turn.text} actions={turn.actions} state={ctx.state} />
+  return (
+    <div className="grid gap-3 [&>*]:min-w-0">
+      <RunInspector steps={turn.steps} running={running} />
+      {turn.parts.map(p => <PartView key={p.key} part={p} ctx={ctx} />)}
+    </div>
+  )
+})

@@ -1,0 +1,248 @@
+import { createReadStream } from "node:fs"
+import { timingSafeEqual } from "node:crypto"
+import { Readable } from "node:stream"
+import path from "node:path"
+import { serveStatic } from "@hono/node-server/serve-static"
+import { Hono } from "hono"
+import { bodyLimit } from "hono/body-limit"
+import { createMiddleware } from "hono/factory"
+import { secureHeaders } from "hono/secure-headers"
+import { streamSSE } from "hono/streaming"
+import { z } from "zod"
+import type { Config, Persona } from "./config"
+import type { Db } from "./db"
+import { EventBus } from "./events"
+import { HermesError, type Hermes } from "./hermes"
+import { createInbox, verifySignature } from "./inbox"
+import { handleMcp } from "./mcp"
+import { resolveMedia } from "./media"
+import { MEMORY_FILES, MemoryConflict, MemoryInvalid, readMemory, writeMemory, type MemoryTarget } from "./memory"
+import type { Push } from "./push"
+import { createThreads } from "./threads"
+
+function safeEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a)
+  const y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
+}
+
+const text = z.string().trim().min(1).max(100_000)
+const modelPick = z.strictObject({ provider: z.string().min(1).max(100), model: z.string().min(1).max(200) })
+
+export function createApp({ config, db, hermes, personas, push }: { config: Config; db: Db; hermes: Hermes; personas: Persona[]; push: Push }) {
+  const bus = new EventBus()
+  const threads = createThreads(db, hermes, personas, bus)
+  const inbox = createInbox(db, hermes, threads, push, bus)
+  const app = new Hono()
+
+  app.use(
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        // No remote images: a prompt-injected reply must not be able to leak data through an image URL.
+        imgSrc: ["'self'", "data:", "blob:"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+      referrerPolicy: "no-referrer",
+    }),
+  )
+  app.use(bodyLimit({ maxSize: 2 * 1024 * 1024 }))
+  app.onError((err, c) => {
+    if (err instanceof HermesError) return c.json({ error: err.message, code: err.code }, err.status as 400)
+    if (err instanceof z.ZodError) return c.json({ error: err.issues[0]?.message ?? "Invalid request" }, 400)
+    if (err instanceof SyntaxError) return c.json({ error: "Invalid JSON" }, 400)
+    if (err instanceof MemoryConflict) return c.json({ error: err.message }, 409)
+    if (err instanceof MemoryInvalid) return c.json({ error: err.message }, 400)
+    console.error(err)
+    return c.json({ error: "Something went wrong" }, 500)
+  })
+
+  // Machine routes: each has its own credential, and Hermes calls them over the private Docker network.
+  app.get("/healthz", c => c.json({ ok: true }))
+  app.post("/api/webhooks/hermes", async c => {
+    const raw = await c.req.text()
+    if (!verifySignature(raw, c.req.header("X-Hermes-Signature-256"), config.webhookSecret)) return c.json({ error: "Invalid signature" }, 401)
+    const result = inbox.receive(raw)
+    return c.json({ result }, result === "invalid" || result === "stale" ? 400 : 200)
+  })
+  app.all("/mcp", c => {
+    if (!safeEqual(c.req.header("Authorization") ?? "", `Bearer ${config.mcpToken}`)) return c.json({ error: "Unauthorized" }, 401)
+    return handleMcp(c.req.raw, inbox.raiseIdea)
+  })
+
+  const api = new Hono()
+  api.use(
+    createMiddleware(async (c, next) => {
+      if (!config.devNoAuth) {
+        const login = c.req.header("Tailscale-User-Login")?.toLowerCase()
+        if (!login || !config.allowedLogins.includes(login)) return c.json({ error: "Not allowed" }, 403)
+      }
+      // Browsers cannot send a custom header cross-site without a CORS preflight, which this server never grants.
+      if (c.req.method !== "GET" && c.req.header("X-THC") !== "1") return c.json({ error: "Missing X-THC header" }, 403)
+      await next()
+    }),
+  )
+
+  api.get("/bootstrap", async c =>
+    c.json({
+      personas: personas.map(({ id, name, role, avatar, defaultAssumptions, starters }) => ({ id, name, role, avatar, defaultAssumptions, starters })),
+      pushKey: push.publicKey,
+      hermesReachable: await hermes.healthy(),
+    }),
+  )
+  api.get("/models", async c => {
+    const { providers, model, provider } = await hermes.models()
+    return c.json({
+      current: { provider, model },
+      providers: providers.filter(p => p.authenticated && p.models.length).map(p => ({ slug: p.slug, name: p.name, models: p.models })),
+    })
+  })
+
+  api.get("/events", c =>
+    streamSSE(c, async stream => {
+      const off = bus.subscribe(e => void stream.writeSSE({ data: JSON.stringify(e) }))
+      stream.onAbort(off)
+      await stream.writeSSE({ event: "ready", data: "{}" })
+      while (!stream.aborted) {
+        await stream.sleep(25_000)
+        await stream.write(": keepalive\n\n")
+      }
+    }),
+  )
+
+  api.get("/canvases", c => c.json({ canvases: threads.canvases() }))
+  api.get("/threads", async c => c.json({ threads: await threads.list() }))
+  api.post("/threads", async c => {
+    const body = z.strictObject({ personaId: z.string(), model: modelPick.optional() }).parse(await c.req.json())
+    return c.json({ thread: await threads.create(body.personaId, body.model) }, 201)
+  })
+  api.get("/threads/:id", async c => c.json(await threads.get(c.req.param("id"))))
+  api.patch("/threads/:id", async c => {
+    const patch = z
+      .strictObject({ title: z.string().trim().min(1).max(120).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional() })
+      .parse(await c.req.json())
+    await threads.update(c.req.param("id"), patch)
+    return c.json({ ok: true })
+  })
+  api.delete("/threads/:id", async c => {
+    await threads.remove(c.req.param("id"))
+    return c.json({ ok: true })
+  })
+  api.post("/threads/:id/fork", async c => c.json({ thread: await threads.fork(c.req.param("id")) }, 201))
+  api.put("/threads/:id/model", async c => {
+    const { provider, model } = modelPick.parse(await c.req.json())
+    await threads.setModel(c.req.param("id"), provider, model)
+    return c.json({ ok: true })
+  })
+  api.post("/threads/:id/seen", c => {
+    threads.seen(c.req.param("id"))
+    return c.json({ ok: true })
+  })
+  api.post("/threads/:id/messages", async c => {
+    const body = z.strictObject({ text, clientId: z.string().regex(/^[\w-]{8,64}$/) }).parse(await c.req.json())
+    return c.json(await threads.send(c.req.param("id"), body.text, body.clientId), 202)
+  })
+
+  api.get("/runs/:id/events", async c => {
+    const upstream = new AbortController()
+    c.req.raw.signal.addEventListener("abort", () => upstream.abort())
+    const res = await hermes.events(c.req.param("id"), c.req.header("Last-Event-ID"), upstream.signal)
+    // 204 tells EventSource to stop reconnecting. The client then reloads the transcript.
+    if (res.status === 404) return c.body(null, 204)
+    if (!res.ok || !res.body) throw new HermesError(502, "The event stream is not available")
+    return new Response(res.body, {
+      headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" },
+    })
+  })
+  api.post("/runs/:id/answer", async c => {
+    const body = z
+      .discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("approval"), promptId: z.string(), generation: z.number().int(), value: z.enum(["once", "session", "always", "deny"]) }),
+        z.strictObject({ kind: z.literal("clarify"), promptId: z.string(), generation: z.number().int(), value: z.string().max(8000) }),
+      ])
+      .parse(await c.req.json())
+    const result = await hermes.answer(c.req.param("id"), body.kind, body.promptId, body.generation, body.value)
+    inbox.resolve(body.promptId)
+    return c.json(result)
+  })
+  api.post("/runs/:id/steer", async c => {
+    const body = z.strictObject({ text }).parse(await c.req.json())
+    return c.json(await hermes.steer(c.req.param("id"), body.text))
+  })
+  api.post("/runs/:id/stop", async c => c.json(await hermes.stop(c.req.param("id"))))
+
+  api.get("/inbox", async c => {
+    await inbox.reconcile().catch(() => {})
+    const items = inbox.list()
+    const runs: Record<string, string> = {}
+    for (const item of items) {
+      if (item.bucket === "needs_you" && !item.resolvedAt && item.platform === "api_server") {
+        const run = await threads.activeRun(item.sessionId).catch(() => null)
+        if (run) runs[item.id] = run.runId
+      }
+    }
+    return c.json({ items: items.map(i => ({ ...i, runId: runs[i.id] ?? null })) })
+  })
+  api.post("/inbox/:id/resolve", c => {
+    inbox.resolve(c.req.param("id"))
+    return c.json({ ok: true })
+  })
+
+  const target = (value: string): MemoryTarget => {
+    if (!Object.hasOwn(MEMORY_FILES, value)) throw new HermesError(404, "No such memory file")
+    return value as MemoryTarget
+  }
+  api.get("/memory/:target", async c => c.json(await readMemory(config.memoryDir, target(c.req.param("target")))))
+  api.put("/memory/:target", async c => {
+    const body = z.strictObject({ entries: z.array(z.string()).max(200), version: z.string() }).parse(await c.req.json())
+    return c.json(await writeMemory(config.memoryDir, target(c.req.param("target")), body.entries, body.version))
+  })
+
+  api.get("/media", async c => {
+    const media = await resolveMedia(c.req.query("path") ?? "", config.mediaRoots)
+    if (!media) return c.json({ error: "Not available" }, 404)
+    const inline = media.type.startsWith("image/") || media.type.startsWith("text/")
+    return new Response(Readable.toWeb(createReadStream(media.file)) as ReadableStream, {
+      headers: {
+        "Content-Type": media.type,
+        "Content-Length": String(media.size),
+        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(path.basename(media.file))}`,
+        "Cache-Control": "private, max-age=300",
+      },
+    })
+  })
+
+  api.post("/push/subscribe", async c => {
+    const sub = z
+      .object({ endpoint: z.url({ protocol: /^https$/ }), keys: z.object({ p256dh: z.string(), auth: z.string() }) })
+      .parse(await c.req.json())
+    push.subscribe(sub)
+    return c.json({ ok: true })
+  })
+  api.post("/push/unsubscribe", async c => {
+    push.unsubscribe(z.object({ endpoint: z.string() }).parse(await c.req.json()).endpoint)
+    return c.json({ ok: true })
+  })
+  api.post("/push/test", async c => {
+    const sent = await push.send({ title: "THC", body: "Notifications work.", url: "/", tag: "test" })
+    return c.json({ sent })
+  })
+  api.all("*", c => c.json({ error: "Not found" }, 404))
+  app.route("/api", api)
+
+  const root = path.relative(process.cwd(), config.webDist) || "."
+  app.use("/assets/*", async (c, next) => {
+    await next()
+    if (c.res.ok) c.res.headers.set("Cache-Control", "public, max-age=31536000, immutable")
+  })
+  app.use(serveStatic({ root }))
+  app.get("*", async (c, next) => {
+    c.header("Cache-Control", "no-cache")
+    return serveStatic({ root, path: "index.html" })(c, next)
+  })
+
+  return { app, inbox, threads, bus }
+}

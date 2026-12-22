@@ -1,0 +1,106 @@
+import { Pressable } from "@thc/ui"
+import { Brain, Home, Inbox, Pin, Search, Settings, type LucideIcon } from "lucide-react"
+import { NavLink, Outlet, useMatch } from "react-router"
+import type { Thread } from "../lib/api"
+import { useInbox, useThreads } from "../lib/hooks"
+import { Avatar } from "./Bits"
+
+const NAV: { to: string; label: string; icon: LucideIcon }[] = [
+  { to: "/", label: "Home", icon: Home },
+  { to: "/inbox", label: "Inbox", icon: Inbox },
+  { to: "/memory", label: "Memory", icon: Brain },
+  { to: "/settings", label: "Settings", icon: Settings },
+]
+
+function useNeedsYou() {
+  return useInbox().data?.filter(i => i.bucket === "needs_you" && !i.resolvedAt).length ?? 0
+}
+
+export function ThreadStatus({ thread }: { thread: Thread }) {
+  if (thread.running) return <span className="size-2 shrink-0 animate-pulse rounded-full bg-brand"><span className="sr-only">Running</span></span>
+  if (thread.unread) return <span className="size-2 shrink-0 rounded-full bg-need"><span className="sr-only">Unread</span></span>
+  if (thread.pinned) return <Pin aria-label="Pinned" className="size-3.5 shrink-0 text-faint" />
+  return null
+}
+
+function Sidebar({ onSearch }: { onSearch: () => void }) {
+  const needs = useNeedsYou()
+  const { data: threads } = useThreads()
+  return (
+    <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-subtle md:flex">
+      <nav className="grid gap-0.5 p-2.5">
+        {NAV.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) =>
+              `flex h-9 items-center gap-2.5 rounded-[9px] px-2.5 text-sm font-medium outline-focus focus-visible:outline-2 ${isActive ? "bg-wash-strong text-strong" : "text-dim hover:bg-wash hover:text-strong"}`
+            }
+          >
+            <Icon className="size-4" />
+            <span className="flex-1">{label}</span>
+            {to === "/inbox" && needs > 0 && <span className="rounded-full bg-need-bg px-1.5 text-xs font-semibold text-need tabular-nums">{needs}</span>}
+          </NavLink>
+        ))}
+        <Pressable onClick={onSearch} className="flex h-9 items-center gap-2.5 rounded-[9px] px-2.5 text-sm font-medium text-dim hover:bg-wash hover:text-strong">
+          <Search className="size-4" />
+          <span className="flex-1">Search</span>
+          <kbd className="font-mono text-[11px] text-faint">⌘K</kbd>
+        </Pressable>
+      </nav>
+      <div className="min-h-0 flex-1 overflow-y-auto border-t border-line p-2.5">
+        {threads?.map(t => (
+          <NavLink
+            key={t.id}
+            to={`/t/${t.id}`}
+            className={({ isActive }) =>
+              `flex items-center gap-2.5 rounded-[9px] px-2.5 py-1.5 text-sm outline-focus focus-visible:outline-2 ${isActive ? "bg-wash-strong text-strong" : "text-fg hover:bg-wash"}`
+            }
+          >
+            <Avatar personaId={t.personaId} className="size-5" />
+            <span className={`min-w-0 flex-1 truncate ${t.unread ? "font-semibold text-strong" : ""}`}>{t.title}</span>
+            <ThreadStatus thread={t} />
+          </NavLink>
+        ))}
+      </div>
+    </aside>
+  )
+}
+
+function Tabs() {
+  const needs = useNeedsYou()
+  return (
+    <nav className="flex shrink-0 border-t border-line bg-subtle pb-[env(safe-area-inset-bottom)] md:hidden">
+      {NAV.map(({ to, label, icon: Icon }) => (
+        <NavLink
+          key={to}
+          to={to}
+          className={({ isActive }) => `flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${isActive ? "text-brand-text" : "text-dim"}`}
+        >
+          <span className="relative">
+            <Icon className="size-5" />
+            {to === "/inbox" && needs > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 min-w-4 rounded-full bg-need px-1 text-center text-[10px] leading-4 font-bold text-bg">{needs}</span>
+            )}
+          </span>
+          {label}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+export function Shell({ onSearch }: { onSearch: () => void }) {
+  const inThread = useMatch("/t/:id")
+  return (
+    <div className="flex h-dvh">
+      <Sidebar onSearch={onSearch} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1">
+          <Outlet />
+        </div>
+        {!inThread && <Tabs />}
+      </div>
+    </div>
+  )
+}

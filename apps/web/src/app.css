@@ -1,15 +1,35 @@
 @import "tailwindcss";
-@source "../../../packages/ui/src";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/jetbrains-mono";
 @import "@thc/ui/tokens.css";
+@source "../../../packages/ui/src";
+@source "../../../packages/gen-ui/src";
 
-body {
-  font-family: var(--font-sans);
-  font-size: 13.5px;
-  line-height: 1.5;
-  margin: 0;
+html,
+body,
+#root {
+  height: 100%;
 }
 
-.font-mono {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+html {
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

@@ -1,8 +1,8 @@
 /* @thc/ui tokens — @hh/brand light pairings + Tokyo Night dark, zero hard shadows */
 
 :root {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", monospace;
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", monospace;
   --r-sm: 6px;
   --r-md: 10px;
   --r-lg: 14px;
@@ -58,7 +58,7 @@
   --fg: oklch(0.28 0.055 262);
   --fg-strong: oklch(0.20 0.06 262);
   --fg-dim: oklch(0.47 0.04 262);
-  --fg-faint: oklch(0.58 0.028 260);
+  --fg-faint: oklch(0.53 0.03 260);
   --brand: oklch(0.36 0.09 262);
   --brand-hover: oklch(0.31 0.09 262);
   --brand-text: oklch(0.34 0.095 262);
@@ -68,7 +68,7 @@
   --line: color-mix(in oklch, oklch(0.30 0.06 262) 10%, transparent);
   --line-strong: color-mix(in oklch, oklch(0.30 0.06 262) 20%, transparent);
   --focus: oklch(0.46 0.11 262);
-  --need: #e06d2b;
+  --need: oklch(0.53 0.15 46);
   --need-bg: rgba(224, 109, 43, 0.11);
   --success: oklch(0.43 0.095 152);
   --success-bg: oklch(0.945 0.028 152);
@@ -93,7 +93,7 @@
   --fg: oklch(0.27 0.045 162);
   --fg-strong: oklch(0.21 0.048 162);
   --fg-dim: oklch(0.47 0.032 155);
-  --fg-faint: oklch(0.58 0.022 145);
+  --fg-faint: oklch(0.52 0.024 145);
   --brand: oklch(0.42 0.08 165);
   --brand-hover: oklch(0.37 0.08 165);
   --brand-text: oklch(0.40 0.08 165);
@@ -103,7 +103,7 @@
   --line: color-mix(in oklch, oklch(0.30 0.05 165) 11%, transparent);
   --line-strong: color-mix(in oklch, oklch(0.30 0.05 165) 22%, transparent);
   --focus: oklch(0.46 0.095 165);
-  --need: #d46528;
+  --need: oklch(0.52 0.145 46);
   --need-bg: rgba(212, 101, 40, 0.12);
   --success: oklch(0.43 0.09 152);
   --success-bg: oklch(0.94 0.028 152);
@@ -128,7 +128,7 @@
   --fg: oklch(0.29 0.07 32);
   --fg-strong: oklch(0.23 0.075 30);
   --fg-dim: oklch(0.49 0.065 36);
-  --fg-faint: oklch(0.60 0.04 42);
+  --fg-faint: oklch(0.53 0.045 42);
   --brand: oklch(0.53 0.18 33);
   --brand-hover: oklch(0.48 0.18 33);
   --brand-text: oklch(0.48 0.165 33);
@@ -138,7 +138,7 @@
   --line: color-mix(in oklch, oklch(0.35 0.08 33) 12%, transparent);
   --line-strong: color-mix(in oklch, oklch(0.35 0.08 33) 24%, transparent);
   --focus: oklch(0.55 0.18 33);
-  --need: #c9521e;
+  --need: oklch(0.50 0.15 40);
   --need-bg: rgba(201, 82, 30, 0.12);
   --success: oklch(0.45 0.095 150);
   --success-bg: oklch(0.94 0.028 150);
@@ -150,4 +150,49 @@
   --purple-bg: oklch(0.945 0.026 318);
   --sh-card: 0 1px 2px oklch(0.32 0.06 33 / 0.06);
   --sh-float: 0 16px 40px -8px oklch(0.30 0.08 33 / 0.18), 0 0 0 1px color-mix(in oklch, oklch(0.35 0.08 33) 18%, transparent);
+}
+
+/* Tailwind names for the tokens, so components never spell out a raw variable or color. */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-bg: var(--bg);
+  --color-subtle: var(--bg-subtle);
+  --color-card: var(--card);
+  --color-raised: var(--card-elev);
+  --color-popover: var(--popover);
+  --color-fg: var(--fg);
+  --color-strong: var(--fg-strong);
+  --color-dim: var(--fg-dim);
+  --color-faint: var(--fg-faint);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-text: var(--brand-text);
+  --color-on-brand: var(--on-brand);
+  --color-wash: var(--wash);
+  --color-wash-strong: var(--wash-strong);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-focus: var(--focus);
+  --color-need: var(--need);
+  --color-need-bg: var(--need-bg);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-purple: var(--purple);
+  --color-purple-bg: var(--purple-bg);
+  --color-scrim: rgb(0 0 0 / 0.5);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+  --shadow-card: var(--sh-card);
+  --shadow-float: var(--sh-float);
+  --ease-snappy: cubic-bezier(0.2, 0.85, 0.25, 1);
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
 }
