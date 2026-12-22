@@ -5,7 +5,7 @@ import { GenUi, type ChoicePick } from "@thc/gen-ui/react"
 import { Pressable } from "@thc/ui"
 import { PanelRight } from "lucide-react"
 import { memo } from "react"
-import { splitMedia, type ClarifyAnswer, type Part, type Turn } from "../lib/transcript"
+import { splitMedia, type ClarifyAnswer, type Part, type Turn, type Usage } from "../lib/transcript"
 import { Markdown, Media } from "./Markdown"
 import { RunInspector } from "./RunInspector"
 
@@ -79,11 +79,11 @@ function PartView({ part, ctx }: { part: Part; ctx: TurnContext }) {
   }
 }
 
-export const TurnView = memo(function TurnView({ turn, ctx, running = false }: { turn: Turn; ctx: TurnContext; running?: boolean }) {
+export const TurnView = memo(function TurnView({ turn, ctx, running = false, usage }: { turn: Turn; ctx: TurnContext; running?: boolean; usage?: Usage }) {
   if (turn.role === "user") return <UserBubble text={turn.text} actions={turn.actions} state={ctx.state} />
   return (
     <div className="grid gap-3 [&>*]:min-w-0">
-      <RunInspector steps={turn.steps} running={running} />
+      <RunInspector steps={turn.steps} running={running} usage={usage} />
       {turn.parts.map(p => <PartView key={p.key} part={p} ctx={ctx} />)}
     </div>
   )

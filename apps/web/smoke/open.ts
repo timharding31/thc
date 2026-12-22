@@ -81,5 +81,5 @@ export async function openSmoke() {
     if (m.type() === "error") errors.push(`${m.text()} (${m.location().url})`)
   })
   context.on("weberror", e => errors.push(String(e.error())))
-  return { page: await context.newPage(), context, server, hermes, errors }
+  return { page: await context.newPage(), context, server, db, hermes, errors }
 }

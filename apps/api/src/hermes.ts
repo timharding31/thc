@@ -38,6 +38,8 @@ export interface HermesRun {
   /** Steer text that arrived after the run's last step, so the agent never read it. */
   pending_steer?: string
   error?: string
+  /** Counts for this run alone, not the whole session. */
+  usage?: { input_tokens: number; output_tokens: number }
 }
 
 interface HermesJob {

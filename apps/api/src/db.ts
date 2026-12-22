@@ -23,7 +23,9 @@ export function openDb(path: string): Db {
       session_id TEXT NOT NULL,
       input TEXT NOT NULL,
       started_at REAL NOT NULL,
-      ended_at REAL
+      ended_at REAL,
+      input_tokens INTEGER,
+      output_tokens INTEGER
     );
     CREATE INDEX IF NOT EXISTS runs_by_session ON runs (session_id, started_at DESC);
     CREATE TABLE IF NOT EXISTS inbox (
@@ -63,6 +65,10 @@ export function openDb(path: string): Db {
   const threadColumns = db.prepare("PRAGMA table_info(threads)").all() as { name: string }[]
   // Which sessions to ask Hermes about when listing the archive, because its session list leaves them out.
   if (!threadColumns.some(c => c.name === "archived")) db.exec("ALTER TABLE threads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+  const runColumns = db.prepare("PRAGMA table_info(runs)").all() as { name: string }[]
+  for (const column of ["input_tokens", "output_tokens"]) {
+    if (!runColumns.some(c => c.name === column)) db.exec(`ALTER TABLE runs ADD COLUMN ${column} INTEGER`)
+  }
   return db
 }
 

@@ -13,13 +13,14 @@ import { ApprovalCard, ClarifyCard, type Question } from "../components/Prompts"
 import { ThreadHeader } from "../components/ThreadHeader"
 import { TurnView, UserBubble, type TurnContext } from "../components/Turns"
 import { newId } from "../lib/actions"
-import { api, type ContextMessage } from "../lib/api"
+import { api, type ContextMessage, type FinishedRun } from "../lib/api"
 import { keys, useBootstrap, useLiveRun, useMedia, usePersona, useStored, useThreads, useWhenVisible } from "../lib/hooks"
 import { closeNotifications } from "../lib/push"
-import { buildTurns, rowsBeforeRun } from "../lib/transcript"
+import { buildTurns, rowsBeforeRun, turnUsage } from "../lib/transcript"
 import { useStickToEnd } from "../lib/useStickToEnd"
 
 const NO_ROWS: TranscriptRow[] = []
+const NO_RUNS: FinishedRun[] = []
 const NO_EDITS: CanvasEdit[] = []
 const NO_PICKS: ChoicePick[] = []
 const NO_SUGGESTIONS: string[] = []
@@ -93,6 +94,8 @@ export function ThreadPage({ id }: { id: string }) {
     [waiting],
   )
   const turns = useMemo(() => buildTurns(before), [before])
+  const runs = data?.runs ?? NO_RUNS
+  const usage = useMemo(() => turnUsage(before, turns, runs), [before, turns, runs])
   const clarify = useMemo(() => openClarify(during), [during])
   const context: ContextMessage[] = useMemo(
     () =>
@@ -230,7 +233,7 @@ export function ThreadPage({ id }: { id: string }) {
             onScroll={onScroll}
           >
             <main ref={content} className="mx-auto grid max-w-2xl gap-6 px-4 py-5 [&>*]:min-w-0">
-              {turns.map(t => <TurnView key={t.key} turn={t} ctx={ctx} />)}
+              {turns.map(t => <TurnView key={t.key} turn={t} ctx={ctx} usage={usage.get(t.key)} />)}
               {run && live && (live.turn.parts.length > 0 || live.turn.steps.length > 0) && <TurnView key={run.runId} turn={live.turn} ctx={ctx} running={busy} />}
               {read.map((r, i) => <UserBubble key={i} text={r.text} actions={r.actions} state={state} />)}
               {waiting.map(w => {

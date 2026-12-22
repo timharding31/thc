@@ -2,6 +2,8 @@ import { parseCanvas } from "@thc/gen-ui/canvas"
 import { parseSpec } from "@thc/gen-ui/catalog"
 import { CANVAS_TOOL, decodeMessage, RENDER_TOOL, resolveToolCall, type TranscriptRow, type UserAction } from "@thc/gen-ui/protocol"
 
+import type { FinishedRun } from "./api"
+
 /** What the thread draws. Saved rows and live run events both reduce to this. */
 
 export interface Step {
@@ -179,6 +181,35 @@ export function rowsBeforeRun(rows: TranscriptRow[], run: { input: string; start
   const at = rows.findLastIndex(r => r.role === "user" && r.content === run.input && r.timestamp >= run.startedAt - 10)
   return at < 0 ? { rows, saved: false } : { rows: rows.slice(0, at + 1), saved: true }
 }
+
+export interface Usage {
+  input: number
+  output: number
+}
+
+/**
+ * Token counts by agent turn key. `runs` must be oldest first: each takes the first row with its text
+ * that no earlier run took, so repeated messages keep their own counts.
+ */
+export function turnUsage(rows: TranscriptRow[], turns: Turn[], runs: FinishedRun[]): Map<string, Usage> {
+  const usage = new Map<string, Usage>()
+  const taken = new Set<number>()
+  for (const run of runs) {
+    const row = rows.find(r => r.role === "user" && r.content === run.input && r.timestamp >= run.startedAt - 10 && !taken.has(r.id))
+    if (!row) continue
+    taken.add(row.id)
+    const at = turns.findIndex(t => t.key === `r${row.id}`)
+    const reply = at < 0 ? undefined : turns[at + 1]
+    if (reply?.role === "agent" && run.inputTokens !== null && run.outputTokens !== null) {
+      usage.set(reply.key, { input: run.inputTokens, output: run.outputTokens })
+    }
+  }
+  return usage
+}
+
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 })
+
+export const tokens = (count: number): string => compact.format(count)
 
 export function toolLabel(name: string): string {
   return name.replace(/^mcp__/, "").replace(/__/g, " · ").replace(/_/g, " ")

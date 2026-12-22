@@ -1,12 +1,12 @@
 import { Pressable } from "@thc/ui"
 import { ChevronRight } from "lucide-react"
 import { useState } from "react"
-import { duration, toolLabel, type Step } from "../lib/transcript"
+import { duration, tokens, toolLabel, type Step, type Usage } from "../lib/transcript"
 
 const DOT: Record<Step["status"], string> = { running: "animate-pulse bg-brand", done: "bg-success", error: "bg-danger" }
 
 /** One quiet line per turn. It opens into the full list of steps. */
-export function RunInspector({ steps, running }: { steps: Step[]; running: boolean }) {
+export function RunInspector({ steps, running, usage }: { steps: Step[]; running: boolean; usage?: Usage }) {
   const [open, setOpen] = useState(false)
   if (!steps.length) return null
   const total = steps.reduce((sum, s) => sum + (s.seconds ?? 0), 0)
@@ -39,6 +39,7 @@ export function RunInspector({ steps, running }: { steps: Step[]; running: boole
               {step.seconds !== null && <span className="shrink-0 text-xs text-faint tabular-nums">{duration(step.seconds)}</span>}
             </li>
           ))}
+          {usage && <li className="px-3.5 py-2 text-xs text-faint tabular-nums">{tokens(usage.input)} in · {tokens(usage.output)} out</li>}
         </ol>
       )}
     </div>

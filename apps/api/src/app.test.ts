@@ -160,6 +160,18 @@ describe("database", () => {
     expect(db.prepare("SELECT session_id, persona_id, archived FROM threads").all()).toEqual([{ session_id: "s1", persona_id: "code", archived: 0 }])
     db.close()
   })
+  it("adds the token columns to an older database and keeps its rows", () => {
+    const file = path.join(dir, "old-runs.db")
+    const old = new DatabaseSync(file)
+    old.exec(`
+      CREATE TABLE runs (run_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, input TEXT NOT NULL, started_at REAL NOT NULL, ended_at REAL);
+      INSERT INTO runs VALUES ('r1', 's1', 'go', 1, 2);
+    `)
+    old.close()
+    const db = openDb(file)
+    expect(db.prepare("SELECT run_id, input_tokens, output_tokens FROM runs").all()).toEqual([{ run_id: "r1", input_tokens: null, output_tokens: null }])
+    db.close()
+  })
 })
 
 describe("access", () => {
@@ -207,6 +219,17 @@ describe("threads", () => {
     await call("GET", "/api/threads/s")
     await call("GET", "/api/threads/s")
     expect(started.map(s => s.input)).toEqual(["go", "shorter please"])
+  })
+  it.each([
+    { usage: { input_tokens: 2_900_000, output_tokens: 3200 }, inputTokens: 2_900_000, outputTokens: 3200 },
+    { usage: { input_tokens: 0, output_tokens: 0 }, inputTokens: null, outputTokens: null },
+    { usage: undefined, inputTokens: null, outputTokens: null },
+  ])("returns a finished run with its token counts: $usage", async ({ usage, inputTokens, outputTokens }) => {
+    sessions.set("s", session("s"))
+    await call("POST", "/api/threads/s/messages", { text: "go", clientId: "client-0005" })
+    Object.assign(runs.get("run_1")!, { status: "completed", usage })
+    const detail = (await (await call("GET", "/api/threads/s")).json()) as { runs: unknown[] }
+    expect(detail.runs).toMatchObject([{ input: "go", inputTokens, outputTokens }])
   })
   it("names the open canvas in the instructions, not in the input", async () => {
     sessions.set("s", session("s"))

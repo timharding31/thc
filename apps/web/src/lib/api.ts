@@ -51,10 +51,18 @@ export interface ActiveRun {
   prompts: Prompt[]
 }
 
+export interface FinishedRun {
+  input: string
+  startedAt: number
+  inputTokens: number | null
+  outputTokens: number | null
+}
+
 export interface ThreadDetail {
   thread: Thread
   messages: TranscriptRow[]
   activeRun: ActiveRun | null
+  runs: FinishedRun[]
 }
 
 export interface InboxItem {

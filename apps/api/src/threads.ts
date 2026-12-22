@@ -38,10 +38,19 @@ export interface ActiveRun {
   prompts: Prompt[]
 }
 
+/** A run that has ended. The counts are null when Hermes reported none. */
+export interface FinishedRun {
+  input: string
+  startedAt: number
+  inputTokens: number | null
+  outputTokens: number | null
+}
+
 export interface ThreadDetail {
   thread: ThreadSummary
   messages: TranscriptRow[]
   activeRun: ActiveRun | null
+  runs: FinishedRun[]
 }
 
 interface ThreadRow {
@@ -67,7 +76,10 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
   const removed = new Set<string>()
   const getThread = db.prepare("SELECT * FROM threads WHERE session_id = ?")
   const openRuns = db.prepare("SELECT * FROM runs WHERE session_id = ? AND ended_at IS NULL ORDER BY started_at DESC")
-  const endRun = db.prepare("UPDATE runs SET ended_at = ? WHERE run_id = ? AND ended_at IS NULL")
+  const endRun = db.prepare("UPDATE runs SET ended_at = ?, input_tokens = ?, output_tokens = ? WHERE run_id = ? AND ended_at IS NULL")
+  const finishedRuns = db.prepare(
+    "SELECT input, started_at AS startedAt, input_tokens AS inputTokens, output_tokens AS outputTokens FROM runs WHERE session_id = ? AND ended_at IS NOT NULL ORDER BY started_at",
+  )
   const upsert = db.prepare(
     "INSERT INTO threads (session_id, persona_id, provider, model, seen_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (session_id) DO NOTHING",
   )
@@ -136,7 +148,9 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       try {
         const run = await hermes.run(row.run_id)
         if (TERMINAL.has(run.status)) {
-          const first = endRun.run(now(), row.run_id).changes > 0
+          // A run that failed early may report zeros, which means nothing was counted.
+          const usage = run.usage?.input_tokens || run.usage?.output_tokens ? run.usage : undefined
+          const first = endRun.run(now(), usage?.input_tokens ?? null, usage?.output_tokens ?? null, row.run_id).changes > 0
           // A steer that came too late becomes the next message. After Stop it is dropped.
           if (first && run.status === "completed" && run.pending_steer) {
             const next = await start(sessionId, run.pending_steer, `steer-${row.run_id}`)
@@ -146,7 +160,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
         // Hermes runs a session's turns in order, so the oldest open run is the live one.
         else active = { runId: row.run_id, input: row.input, startedAt: row.started_at, status: run.status, prompts: run.pending_controls ?? [] }
       } catch (err) {
-        if (err instanceof HermesError && err.status === 404) endRun.run(now(), row.run_id)
+        if (err instanceof HermesError && err.status === 404) endRun.run(now(), null, null, row.run_id)
         else throw err
       }
     }
@@ -243,6 +257,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
         thread: summarize({ ...session, last_active: messages.at(-1)?.timestamp ?? session.started_at }),
         messages: messages.filter(m => m.role !== "session_meta" && m.role !== "system"),
         activeRun: run,
+        runs: finishedRuns.all(id) as unknown as FinishedRun[],
       }
     },
     async create(personaId: string, model?: { provider: string; model: string }): Promise<ThreadSummary> {
