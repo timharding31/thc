@@ -72,6 +72,8 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     "INSERT INTO threads (session_id, persona_id, provider, model, seen_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (session_id) DO NOTHING",
   )
 
+  const setArchived = db.prepare("UPDATE threads SET archived = ? WHERE session_id = ?")
+
   const rowFor = (id: string) => getThread.get(id) as ThreadRow | undefined
   const personaById = (id: string | undefined) => personas.find(p => p.id === id) ?? personas[0]
 
@@ -164,6 +166,26 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
   }
 
+  /** Hermes decides what is archived. A record that it no longer agrees with is cleared. */
+  async function archived(): Promise<ThreadSummary[]> {
+    const rows = db.prepare("SELECT session_id FROM threads WHERE archived = 1").all() as { session_id: string }[]
+    const threads = await Promise.all(
+      rows.map(async ({ session_id: id }) => {
+        try {
+          const session = await hermes.session(id)
+          if (session.archived) return summarize(session)
+        } catch (err) {
+          if (!(err instanceof HermesError && err.status === 404)) throw err
+          db.prepare("DELETE FROM canvases WHERE session_id = ?").run(id)
+          search.forget(id)
+        }
+        setArchived.run(0, id)
+        return null
+      }),
+    )
+    return threads.filter(t => t !== null).sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
   /** Indexes the listed threads that have no search entry, one at a time. Never rejects: the next start tries again. */
   async function backfill() {
     let threads: ThreadSummary[]
@@ -192,6 +214,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     canvases: () =>
       db.prepare("SELECT session_id AS sessionId, canvas_id AS canvasId, title, updated_at AS updatedAt FROM canvases ORDER BY updated_at DESC LIMIT 6").all(),
     list,
+    archived,
     backfill,
     async search(query: string): Promise<SearchHit[]> {
       const hits = await Promise.all(
@@ -241,7 +264,12 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       return summarize(session)
     },
     async update(id: string, patch: { title?: string; pinned?: boolean; archived?: boolean }) {
-      await hermes.patchSession(id, patch)
+      const session = await hermes.patchSession(id, patch)
+      if (patch.archived !== undefined) {
+        // A thread that THC never wrote to, such as a Signal one, needs a row to hold the record.
+        if (patch.archived && !ensureRow(session)) upsert.run(id, personas[0].id, null, null, now())
+        setArchived.run(Number(patch.archived), id)
+      }
       changed(id)
     },
     async remove(id: string) {

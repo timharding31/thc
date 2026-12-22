@@ -60,6 +60,9 @@ export function openDb(path: string): Db {
   `)
   const columns = db.prepare("PRAGMA table_info(inbox)").all() as { name: string }[]
   if (!columns.some(c => c.name === "idea")) db.exec("ALTER TABLE inbox ADD COLUMN idea TEXT")
+  const threadColumns = db.prepare("PRAGMA table_info(threads)").all() as { name: string }[]
+  // Which sessions to ask Hermes about when listing the archive, because its session list leaves them out.
+  if (!threadColumns.some(c => c.name === "archived")) db.exec("ALTER TABLE threads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
   return db
 }
 

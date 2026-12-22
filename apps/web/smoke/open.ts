@@ -33,10 +33,14 @@ interface HermesData {
 function hermesRoutes({ sessions, messages }: HermesData) {
   return new Hono()
     .get("/health", c => c.json({ status: "ok" }))
-    .get("/api/sessions", c => c.json({ data: [...sessions.values()].filter(s => s.source === c.req.query("source")) }))
+    .get("/api/sessions", c => c.json({ data: [...sessions.values()].filter(s => s.source === c.req.query("source") && !s.archived) }))
     .get("/api/sessions/:id", c => {
       const found = sessions.get(c.req.param("id"))
       return found ? c.json({ session: found }) : c.json({ error: "Session not found" }, 404)
+    })
+    .patch("/api/sessions/:id", async c => {
+      const found = sessions.get(c.req.param("id"))
+      return found ? c.json({ session: Object.assign(found, await c.req.json()) }) : c.json({ error: "Session not found" }, 404)
     })
     .get("/api/sessions/:id/messages", c => c.json({ data: messages.get(c.req.param("id")) ?? [] }))
 }

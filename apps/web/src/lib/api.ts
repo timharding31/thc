@@ -146,6 +146,7 @@ export const api = {
   models: () => request<Models>("GET", "/models"),
   canvases: async () => (await request<{ canvases: CanvasRef[] }>("GET", "/canvases")).canvases,
   threads: async () => (await request<{ threads: Thread[] }>("GET", "/threads")).threads,
+  archivedThreads: async () => (await request<{ threads: Thread[] }>("GET", "/threads/archived")).threads,
   search: async (query: string, signal?: AbortSignal) =>
     (await request<{ hits: SearchHit[] }>("GET", `/search?q=${encodeURIComponent(query)}`, undefined, signal)).hits,
   thread: (id: string) => request<ThreadDetail>("GET", t(id)),

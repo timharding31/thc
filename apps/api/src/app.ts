@@ -145,6 +145,7 @@ export function createApp({
     const body = z.strictObject({ personaId: z.string(), model: modelPick.optional() }).parse(await c.req.json())
     return c.json({ thread: await threads.create(body.personaId, body.model) }, 201)
   })
+  api.get("/threads/archived", async c => c.json({ threads: await threads.archived() }))
   api.get("/threads/:id", async c => c.json(await threads.get(c.req.param("id"))))
   api.patch("/threads/:id", async c => {
     const patch = z

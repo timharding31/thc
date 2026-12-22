@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs"
 import { once } from "node:events"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
+import { DatabaseSync } from "node:sqlite"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { text } from "node:stream/consumers"
@@ -58,7 +59,7 @@ beforeEach(() => {
       sessions.set(s.id, s)
       return s
     },
-    patchSession: find,
+    patchSession: async (id: string, patch: Partial<HermesSession>) => Object.assign(await find(id), patch),
     deleteSession: async (id: string) => sessions.delete(id),
     forkSession: async (id: string) => {
       const s = session(`${id}-fork`, { parent_session_id: id })
@@ -104,6 +105,62 @@ async function hook(event: string, sessionId: string, extra: Record<string, unkn
   return res
 }
 const inbox = async () => ((await (await call("GET", "/api/inbox")).json()) as { items: { id: string; kind: string; resolvedAt: number | null; runId: string | null }[] }).items
+
+describe("archived threads", () => {
+  const archive = (id: string, archived = true) => call("PATCH", `/api/threads/${id}`, { archived })
+  const archivedIds = async () => ((await (await call("GET", "/api/threads/archived")).json()) as { threads: { id: string }[] }).threads.map(t => t.id)
+
+  it("lists them newest first until they are restored, with or without an earlier row", async () => {
+    sessions.set("old", session("old", { last_active: 10 }))
+    sessions.set("new", session("new", { last_active: 20 }))
+    await archive("old")
+    await archive("new")
+    expect(await archivedIds()).toEqual(["new", "old"])
+    await archive("new", false)
+    await call("PATCH", "/api/threads/old", { title: "Renamed" })
+    expect(await archivedIds()).toEqual(["old"])
+  })
+
+  it("drops the record of a thread restored or deleted outside THC", async () => {
+    for (const id of ["restored", "deleted"]) {
+      sessions.set(id, session(id))
+      await archive(id)
+    }
+    const deleted = sessions.get("deleted")!
+    sessions.get("restored")!.archived = false
+    sessions.delete("deleted")
+    expect(await archivedIds()).toEqual([])
+    // Were the records still there, these would be listed again.
+    sessions.get("restored")!.archived = true
+    sessions.set("deleted", deleted)
+    expect(await archivedIds()).toEqual([])
+  })
+
+  it("keeps the records when Hermes fails", async () => {
+    sessions.set("s1", session("s1"))
+    await archive("s1")
+    hermesDown = true
+    expect((await call("GET", "/api/threads/archived")).status).toBe(502)
+    expect((await archive("s1", false)).status).toBe(502)
+    hermesDown = false
+    expect(await archivedIds()).toEqual(["s1"])
+  })
+})
+
+describe("database", () => {
+  it("adds the archived column to an older database and keeps its rows", () => {
+    const file = path.join(dir, "old.db")
+    const old = new DatabaseSync(file)
+    old.exec(`
+      CREATE TABLE threads (session_id TEXT PRIMARY KEY, persona_id TEXT NOT NULL, provider TEXT, model TEXT, seen_at REAL NOT NULL DEFAULT 0);
+      INSERT INTO threads (session_id, persona_id) VALUES ('s1', 'code');
+    `)
+    old.close()
+    const db = openDb(file)
+    expect(db.prepare("SELECT session_id, persona_id, archived FROM threads").all()).toEqual([{ session_id: "s1", persona_id: "code", archived: 0 }])
+    db.close()
+  })
+})
 
 describe("access", () => {
   it("needs an allowed Tailscale login", async () => {
@@ -319,8 +376,8 @@ describe("search", () => {
     await open("hidden", { hidden: true })
     await open("kid", { is_internal_child: true })
     await open("old", { end_reason: "compression" })
-    await open("archived", { archived: true })
-    expect((await search("lentil")).map(h => h.id)).toEqual(["archived"])
+    await open("shelved", { archived: true })
+    expect((await search("lentil")).map(h => h.id)).toEqual(["shelved"])
   })
 })
 

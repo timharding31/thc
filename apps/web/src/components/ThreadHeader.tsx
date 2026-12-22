@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button, Input, Menu, MenuItem, Pressable, Sheet } from "@thc/ui"
-import { Archive, Check, ChevronLeft, Ellipsis, GitFork, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react"
+import { Archive, ArchiveRestore, Check, ChevronLeft, Ellipsis, GitFork, PanelRight, Pencil, Pin, PinOff, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { useNavigate } from "react-router"
 import { api, type Thread } from "../lib/api"
@@ -62,7 +62,11 @@ export function ThreadHeader({ thread, onCanvas, onError }: { thread: Thread; on
             {thread.pinned ? "Unpin" : "Pin"}
           </MenuItem>
           <MenuItem icon={<GitFork className="size-4" />} onClick={() => fork.mutate()}>Fork</MenuItem>
-          <MenuItem icon={<Archive className="size-4" />} onClick={() => update.mutate({ archived: true }, { onSuccess: () => void navigate("/") })}>Archive</MenuItem>
+          {thread.archived ? (
+            <MenuItem icon={<ArchiveRestore className="size-4" />} onClick={() => update.mutate({ archived: false })}>Restore</MenuItem>
+          ) : (
+            <MenuItem icon={<Archive className="size-4" />} onClick={() => update.mutate({ archived: true }, { onSuccess: () => void navigate("/") })}>Archive</MenuItem>
+          )}
           <MenuItem danger icon={<Trash2 className="size-4" />} onClick={() => setDialog("delete")}>Delete</MenuItem>
         </Menu>
       )}

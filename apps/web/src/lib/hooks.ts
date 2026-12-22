@@ -9,6 +9,7 @@ export const keys = {
   threads: ["threads"] as const,
   // Under "threads", so that a change to any thread also refreshes the search results.
   search: (query: string) => ["threads", "search", query] as const,
+  archived: ["threads", "archived"] as const,
   thread: (id: string) => ["thread", id] as const,
   suggestions: (id: string, afterId: number) => ["suggestions", id, afterId] as const,
   inbox: ["inbox"] as const,
