@@ -639,6 +639,7 @@ describe("mcp", () => {
   it.each([
     ["table", { columns: [{ name: "x" }] }, "columns.0.key"],
     ["document", { text: "x" }, "body"],
+    ["diagram", { text: "x" }, "body"],
   ])("shows a valid %s canvas when the shape is wrong", async (kind, wrong, path) => {
     const text = await refusal("set_canvas", { canvas_id: "c", title: "t", kind, ...wrong })
     expect(text).toContain(path)

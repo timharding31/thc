@@ -1,7 +1,8 @@
 import { applyEdit, type Canvas, type CanvasColumn, type CanvasEdit, type CanvasRow, type Cell } from "@thc/gen-ui/canvas"
 import { Button, Checkbox, Menu, MenuItem, Select, Textarea } from "@thc/ui"
 import { ArrowLeftRight, Pencil, Plus, Trash2, Undo2, X } from "lucide-react"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
+import { Diagram } from "./Diagram"
 import { Markdown } from "./Markdown"
 
 /** `saved` is the canvas in the transcript. `edits` are changes the agent has not seen yet. */
@@ -50,7 +51,9 @@ export function CanvasPane({
         {canvas.kind === "table" ? (
           <Table canvas={canvas} edits={mine} onEdit={onEdit} readOnly={readOnly} />
         ) : (
-          <Document key={canvas.id} canvas={canvas} onEdit={onEdit} readOnly={readOnly} />
+          <Source key={canvas.id} canvas={canvas} onEdit={onEdit} readOnly={readOnly}>
+            {canvas.kind === "diagram" ? <Diagram title={canvas.title} source={canvas.body} /> : <Markdown text={canvas.body} />}
+          </Source>
         )}
       </div>
     </section>
@@ -165,7 +168,8 @@ function CellField({ row, column, lead, readOnly, changed, onChange }: { row: Ca
   )
 }
 
-function Document({ canvas, onEdit, readOnly }: { canvas: Extract<Canvas, { kind: "document" }>; onEdit: (e: CanvasEdit) => void; readOnly: boolean }) {
+/** Shows what a body draws as `children`, and edits the body as text. */
+function Source({ canvas, onEdit, readOnly, children }: { canvas: Extract<Canvas, { body: string }>; onEdit: (e: CanvasEdit) => void; readOnly: boolean; children: ReactNode }) {
   const [draft, setDraft] = useState<string | null>(null)
   if (draft !== null) {
     return (
@@ -188,7 +192,7 @@ function Document({ canvas, onEdit, readOnly }: { canvas: Extract<Canvas, { kind
   }
   return (
     <div className="rounded-lg border border-line bg-card p-4 shadow-card">
-      <Markdown text={canvas.body} />
+      {children}
       {!readOnly && (
         <Button size="sm" className="mt-4" onClick={() => setDraft(canvas.body)}>
           <Pencil className="size-3.5" />

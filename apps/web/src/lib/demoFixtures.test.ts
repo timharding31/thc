@@ -32,10 +32,9 @@ describe("demoFixtures", () => {
     expect(state.assumptions.assumptions?.scope).toBe("PR + deploy")
   })
 
-  it("includes editable table and document canvases", () => {
-    const [table, doc] = DEMO_CANVASES
-    expect(table.kind).toBe("table")
-    expect(doc.kind).toBe("document")
+  it("includes an editable canvas of each kind", () => {
+    const [table] = DEMO_CANVASES
+    expect(DEMO_CANVASES.map(c => c.kind)).toEqual(["table", "document", "diagram"])
     const edited = applyEdit(table, { canvas: table.id, row: "tue", column: "dish", from: "Sheet-pan chicken", to: "Miso cod" })
     expect(edited.kind === "table" && edited.rows.find(r => r.id === "tue")?.cells.dish).toBe("Miso cod")
   })
