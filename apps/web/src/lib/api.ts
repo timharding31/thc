@@ -24,6 +24,14 @@ export interface Thread {
   parentId: string | null
 }
 
+export interface SearchHit {
+  id: string
+  title: string
+  personaId: string
+  /** Raw transcript text. Never render it as HTML. */
+  snippet: string
+}
+
 export interface Prompt {
   kind: "approval" | "clarify"
   prompt_id: string
@@ -43,10 +51,18 @@ export interface ActiveRun {
   prompts: Prompt[]
 }
 
+export interface FinishedRun {
+  input: string
+  startedAt: number
+  inputTokens: number | null
+  outputTokens: number | null
+}
+
 export interface ThreadDetail {
   thread: Thread
   messages: TranscriptRow[]
   activeRun: ActiveRun | null
+  runs: FinishedRun[]
 }
 
 export interface InboxItem {
@@ -138,6 +154,9 @@ export const api = {
   models: () => request<Models>("GET", "/models"),
   canvases: async () => (await request<{ canvases: CanvasRef[] }>("GET", "/canvases")).canvases,
   threads: async () => (await request<{ threads: Thread[] }>("GET", "/threads")).threads,
+  archivedThreads: async () => (await request<{ threads: Thread[] }>("GET", "/threads/archived")).threads,
+  search: async (query: string, signal?: AbortSignal) =>
+    (await request<{ hits: SearchHit[] }>("GET", `/search?q=${encodeURIComponent(query)}`, undefined, signal)).hits,
   thread: (id: string) => request<ThreadDetail>("GET", t(id)),
   createThread: async (personaId: string) => (await request<{ thread: Thread }>("POST", "/threads", { personaId })).thread,
   forkThread: async (id: string) => (await request<{ thread: Thread }>("POST", `${t(id)}/fork`)).thread,
@@ -145,7 +164,7 @@ export const api = {
   deleteThread: (id: string) => request("DELETE", t(id)),
   setModel: (id: string, provider: string, model: string) => request("PUT", `${t(id)}/model`, { provider, model }),
   seen: (id: string) => request("POST", `${t(id)}/seen`),
-  send: (id: string, text: string, clientId: string) => request<{ runId: string }>("POST", `${t(id)}/messages`, { text, clientId }),
+  send: (id: string, text: string, clientId: string, canvasId?: string) => request<{ runId: string }>("POST", `${t(id)}/messages`, { text, clientId, canvasId }),
   upload: (file: File) => {
     const form = new FormData()
     form.set("file", file)

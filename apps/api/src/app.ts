@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Readable } from "node:stream"
 import path from "node:path"
 import { serveStatic } from "@hono/node-server/serve-static"
+import { id as canvasId } from "@thc/gen-ui/canvas"
 import { Hono } from "hono"
 import { bodyLimit } from "hono/body-limit"
 import { compress } from "hono/compress"
@@ -49,7 +50,7 @@ export function createApp({
   settleMs?: number
 }) {
   const bus = new EventBus()
-  const threads = createThreads(db, hermes, personas, bus)
+  const threads = createThreads(db, hermes, personas, config.mediaRoots, bus)
   const inbox = createInbox(db, hermes, threads, push, bus, settleMs)
   const suggestionCache = new Map<string, string[]>()
   const app = new Hono()
@@ -138,11 +139,13 @@ export function createApp({
   )
 
   api.get("/canvases", c => c.json({ canvases: threads.canvases() }))
+  api.get("/search", async c => c.json({ hits: await threads.search((c.req.query("q") ?? "").slice(0, 200)) }))
   api.get("/threads", async c => c.json({ threads: await threads.list() }))
   api.post("/threads", async c => {
     const body = z.strictObject({ personaId: z.string(), model: modelPick.optional() }).parse(await c.req.json())
     return c.json({ thread: await threads.create(body.personaId, body.model) }, 201)
   })
+  api.get("/threads/archived", async c => c.json({ threads: await threads.archived() }))
   api.get("/threads/:id", async c => c.json(await threads.get(c.req.param("id"))))
   api.patch("/threads/:id", async c => {
     const patch = z
@@ -166,8 +169,8 @@ export function createApp({
     return c.json({ ok: true })
   })
   api.post("/threads/:id/messages", async c => {
-    const body = z.strictObject({ text, clientId: z.string().regex(/^[\w-]{8,64}$/) }).parse(await c.req.json())
-    return c.json(await threads.send(c.req.param("id"), body.text, body.clientId), 202)
+    const body = z.strictObject({ text, clientId: z.string().regex(/^[\w-]{8,64}$/), canvasId: canvasId.optional() }).parse(await c.req.json())
+    return c.json(await threads.send(c.req.param("id"), body.text, body.clientId, body.canvasId), 202)
   })
   api.get("/threads/:id/suggestions", async c => {
     if (!completer.enabled) return c.json({ suggestions: [] })

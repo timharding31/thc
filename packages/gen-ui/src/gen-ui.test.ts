@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyEdit, parseCanvas, queueEdit, type Canvas, type CanvasEdit } from "./canvas"
+import { applyEdit, describeEdit, parseCanvas, queueEdit, type Canvas, type CanvasEdit } from "./canvas"
 import { CATALOG_EXAMPLES, COMPONENT_NAMES, componentProps, parseSpec } from "./catalog"
 import { decodeMessage, encodeMessage, foldTranscript, resolveToolCall, type TranscriptRow } from "./protocol"
 
@@ -66,6 +66,14 @@ describe("transcript protocol", () => {
     const canvas = state.canvases.plan
     expect(canvas.kind === "table" && canvas.rows[0].cells.dish).toBe("Cod")
   })
+  it("rebuilds an edited diagram from the transcript", () => {
+    const edit: CanvasEdit = { canvas: "flow", body: "flowchart LR\n  a --> c" }
+    const state = foldTranscript([
+      call("c1", "mcp__thc__set_canvas", { canvas_id: "flow", title: "Flow", kind: "diagram", body: "flowchart LR\n  a --> b" }),
+      row({ content: encodeMessage([edit], "go") }),
+    ])
+    expect(state.canvases.flow).toEqual({ id: "flow", title: "Flow", kind: "diagram", body: edit.body })
+  })
   it("ignores invalid agent output", () => {
     expect(foldTranscript([call("c1", "mcp__thc__render_ui", { root: "x" })]).cards).toEqual({})
   })
@@ -88,6 +96,17 @@ describe("canvas edits", () => {
   it("applies row changes", () => {
     const next = applyEdit(canvas, { canvas: "plan", removeRow: "tue" })
     expect(next.kind === "table" && next.rows).toEqual([])
+  })
+  it.each(["document", "diagram"] as const)("parses a %s, applies its body edit and ignores table edits", kind => {
+    const input = { canvas_id: "c", title: "T", kind }
+    expect(parseCanvas(input).ok).toBe(false)
+    const parsed = parseCanvas({ ...input, body: "old" })
+    if (!parsed.ok) throw new Error(parsed.errors.join())
+    expect(parsed.value).toEqual({ id: "c", title: "T", kind, body: "old" })
+    const change: CanvasEdit = { canvas: "c", body: "new" }
+    expect(applyEdit(parsed.value, change)).toEqual({ ...parsed.value, body: "new" })
+    expect(applyEdit(parsed.value, { canvas: "c", removeRow: "r" })).toBe(parsed.value)
+    expect(describeEdit(change, parsed.value)).toContain(kind)
   })
   it("rejects cells without a column", () => {
     expect(parseCanvas({ ...plan, rows: [{ id: "a", cells: { nope: 1 } }] }).ok).toBe(false)

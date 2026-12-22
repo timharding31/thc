@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js"
-import { canvasInput, parseCanvas } from "@thc/gen-ui/canvas"
-import { parseSpec, renderUiInput, type ParseResult } from "@thc/gen-ui/catalog"
+import { CANVAS_EXAMPLES, canvasInput, parseCanvas } from "@thc/gen-ui/canvas"
+import { CATALOG_EXAMPLES, parseSpec, renderUiInput, type ComponentName, type ParseResult } from "@thc/gen-ui/catalog"
 import { z } from "zod"
 
 export const ideaInput = z.strictObject({
@@ -14,23 +14,38 @@ export const ideaInput = z.strictObject({
 })
 export type Idea = z.infer<typeof ideaInput>
 
-function reply<T>(result: ParseResult<T>, done: string) {
-  return result.ok
-    ? { content: [{ type: "text" as const, text: done }] }
-    : { isError: true, content: [{ type: "text" as const, text: `Not shown. Fix and call again:\n${result.errors.slice(0, 12).join("\n")}` }] }
+// The SDK would reject a wrong shape with its own message before our parsers ran. This advertises the schema without enforcing it.
+const advertised = (schema: z.ZodType) => z.looseObject({}).meta(z.toJSONSchema(schema, { target: "draft-7", io: "input" }))
+
+function cardExamples(args: Record<string, unknown>, errors: string[]): object[] {
+  const elements = Object.entries((args.elements ?? {}) as Record<string, { type: ComponentName }>)
+  const failed = elements.filter(([key]) => errors.some(e => e.startsWith(`elements.${key}.props`)))
+  return [...new Set(failed.map(([, el]) => el.type))].map(type => ({ type, props: CATALOG_EXAMPLES[type] }))
+}
+
+function canvasExamples({ kind }: Record<string, unknown>): object[] {
+  const known = canvasInput.shape.kind.safeParse(kind)
+  return known.success ? [CANVAS_EXAMPLES[known.data]] : Object.values(CANVAS_EXAMPLES)
+}
+
+function reply<T>(result: ParseResult<T>, done: string, examples: (errors: string[]) => object[]) {
+  if (result.ok) return { content: [{ type: "text" as const, text: done }] }
+  const shown = examples(result.errors).map(e => JSON.stringify(e))
+  const lines = ["Not shown. Fix and call again:", ...result.errors.slice(0, 12), ...(shown.length ? ["Valid example:", ...shown] : [])]
+  return { isError: true, content: [{ type: "text" as const, text: lines.join("\n") }] }
 }
 
 function createServer(raiseIdea: (idea: Idea) => boolean): McpServer {
   const server = new McpServer({ name: "thc", version: "0.1.0" })
   server.registerTool(
     "render_ui",
-    { description: "Draw cards (metrics, tables, choices, confirmations, assumptions) in the THC app thread.", inputSchema: renderUiInput.shape },
-    args => reply(parseSpec(args), "Shown to the user."),
+    { description: "Draw cards (metrics, tables, choices, confirmations, assumptions) in the THC app thread.", inputSchema: advertised(renderUiInput) },
+    args => reply(parseSpec(args), "Shown to the user.", errors => cardExamples(args, errors)),
   )
   server.registerTool(
     "set_canvas",
-    { description: "Pin an editable table or document beside the THC app thread, or replace one.", inputSchema: canvasInput.shape },
-    args => reply(parseCanvas(args), "Pinned. The user can edit it; their edits arrive with their next message."),
+    { description: "Pin an editable table, document or diagram beside the THC app thread, or replace one.", inputSchema: advertised(canvasInput) },
+    args => reply(parseCanvas(args), "Pinned. The user can edit it; their edits arrive with their next message.", () => canvasExamples(args)),
   )
   server.registerTool(
     "raise_idea",

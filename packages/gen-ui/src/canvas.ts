@@ -1,9 +1,9 @@
 import { z } from "./zod"
 import { issues, type ParseResult } from "./catalog"
 
-/** A canvas is one mutable object pinned beside the thread: an editable table or a markdown document. */
+/** A canvas is one mutable object pinned beside the thread: an editable table, a markdown document or a Mermaid diagram. */
 
-const id = z.string().regex(/^[\w-]{1,64}$/, "use letters, digits, - and _ only")
+export const id = z.string().regex(/^[\w-]{1,64}$/, "use letters, digits, - and _ only")
 export const cellSchema = z.union([z.string().max(2000), z.number(), z.boolean(), z.null()])
 export type Cell = z.infer<typeof cellSchema>
 
@@ -25,24 +25,37 @@ const rowSchema = z.strictObject({
 export const canvasInput = z.strictObject({
   canvas_id: id.describe("Stable id. Reuse it to replace the same canvas."),
   title: z.string().min(1).max(120),
-  kind: z.enum(["table", "document"]),
+  kind: z.enum(["table", "document", "diagram"]),
   columns: z.array(columnSchema).max(8).optional().describe("Tables only"),
   rows: z.array(rowSchema).max(100).optional().describe("Tables only"),
-  body: z.string().max(40_000).optional().describe("Documents only: markdown"),
+  body: z.string().max(40_000).optional().describe("Documents: markdown. Diagrams: Mermaid source"),
 })
 
 export type CanvasColumn = z.infer<typeof columnSchema>
 export type CanvasRow = z.infer<typeof rowSchema>
 export type Canvas =
   | { id: string; title: string; kind: "table"; columns: CanvasColumn[]; rows: CanvasRow[] }
-  | { id: string; title: string; kind: "document"; body: string }
+  | { id: string; title: string; kind: "document" | "diagram"; body: string }
+
+/** One valid set_canvas call per kind. The prompt and the error replies show them. */
+export const CANVAS_EXAMPLES: Record<Canvas["kind"], z.input<typeof canvasInput>> = {
+  table: {
+    canvas_id: "week-plan",
+    title: "Week plan",
+    kind: "table",
+    columns: [{ key: "day", label: "Day" }, { key: "dish", label: "Dish" }],
+    rows: [{ id: "mon", cells: { day: "Mon", dish: "Udon" }, alternatives: { dish: ["Salmon bowls"] } }],
+  },
+  document: { canvas_id: "spec", title: "Spec", kind: "document", body: "markdown" },
+  diagram: { canvas_id: "flow", title: "Flow", kind: "diagram", body: "flowchart LR\n  app[App] --> api[API]" },
+}
 
 export function parseCanvas(input: unknown): ParseResult<Canvas> {
   const parsed = canvasInput.safeParse(input)
   if (!parsed.success) return { ok: false, errors: issues("", parsed.error) }
   const { canvas_id, title, kind, columns, rows, body } = parsed.data
-  if (kind === "document") {
-    if (body === undefined) return { ok: false, errors: ["body: required for a document"] }
+  if (kind !== "table") {
+    if (body === undefined) return { ok: false, errors: [`body: required for a ${kind}`] }
     return { ok: true, value: { id: canvas_id, title, kind, body } }
   }
   if (!columns?.length || !rows) return { ok: false, errors: ["columns and rows: required for a table"] }
@@ -69,7 +82,7 @@ export type CanvasEdit = z.infer<typeof canvasEditSchema>
 
 export function applyEdit(canvas: Canvas, edit: CanvasEdit): Canvas {
   if (edit.canvas !== canvas.id) return canvas
-  if (canvas.kind === "document") return "body" in edit ? { ...canvas, body: edit.body } : canvas
+  if (canvas.kind !== "table") return "body" in edit ? { ...canvas, body: edit.body } : canvas
   if ("addRow" in edit) {
     if (canvas.rows.some(r => r.id === edit.addRow.id)) return canvas
     return { ...canvas, rows: [...canvas.rows, edit.addRow] }
@@ -111,7 +124,7 @@ export function queueEdit(queue: CanvasEdit[], edit: CanvasEdit): CanvasEdit[] {
 
 export function describeEdit(edit: CanvasEdit, canvas?: Canvas): string {
   const show = (v: Cell) => (v === null || v === "" ? "empty" : String(v))
-  if ("body" in edit) return "Edited the document"
+  if ("body" in edit) return `Edited the ${canvas?.kind === "diagram" ? "diagram" : "document"}`
   if ("addRow" in edit) return `Added ${Object.values(edit.addRow.cells).filter(Boolean).map(show).join(", ") || "a row"}`
   const table = canvas?.kind === "table" ? canvas : undefined
   const rowName = (rowId: string) => {

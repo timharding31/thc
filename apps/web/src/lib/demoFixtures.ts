@@ -138,6 +138,24 @@ export const DEMO_CANVASES: Canvas[] = [
       "Edit this document to see the queued `[[thc {...}]]` diff.",
     ].join("\n"),
   }),
+  mustCanvas({
+    canvas_id: "demo-architecture",
+    title: "Architecture",
+    kind: "diagram",
+    body: [
+      "flowchart LR",
+      "  subgraph phone[Phone]",
+      "    app[THC web app]",
+      "  end",
+      "  subgraph server[Home server]",
+      "    api[THC API] --> db[(SQLite)]",
+      "    hermes{{Hermes Agent}}",
+      "  end",
+      "  app -->|messages and edits| api",
+      "  api -->|runs| hermes",
+      "  hermes -.->|cards and canvases| api",
+    ].join("\n"),
+  }),
 ]
 
 const T0 = 1_766_376_000

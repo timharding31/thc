@@ -260,7 +260,7 @@ function CanvasSection() {
   const activeEdits = edits.filter(e => e.canvas === active.id)
 
   return (
-    <section>
+    <section className="min-w-0">
       <SectionTitle>Working canvas</SectionTitle>
       {open ? (
         <div className="overflow-hidden rounded-lg border border-line shadow-card">

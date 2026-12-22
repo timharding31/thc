@@ -10,6 +10,13 @@ export interface Notification {
   tag: string
   /** The inbox row, if there is one. The app closes the notification when that row is resolved. */
   itemId?: string
+  /** Lets the user answer an approval from the notification. */
+  answer?: {
+    runId: string
+    promptId: string
+    generation: number
+    actions: { action: "once" | "deny"; title: string }[]
+  }
 }
 
 export type Push = ReturnType<typeof createPush>

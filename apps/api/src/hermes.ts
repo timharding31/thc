@@ -38,6 +38,8 @@ export interface HermesRun {
   /** Steer text that arrived after the run's last step, so the agent never read it. */
   pending_steer?: string
   error?: string
+  /** Counts for this run alone, not the whole session. */
+  usage?: { input_tokens: number; output_tokens: number }
 }
 
 interface HermesJob {
@@ -78,6 +80,9 @@ export class HermesError extends Error {
     super(message)
   }
 }
+
+/** True when Hermes no longer has what the call asked for. */
+export const isGone = (err: unknown) => err instanceof HermesError && err.status === 404
 
 export const TERMINAL = new Set(["completed", "failed", "cancelled", "interrupted"])
 

@@ -3,12 +3,13 @@
 A mobile-first web app for [Hermes Agent](https://github.com/NousResearch/hermes-agent). It talks to a stock Hermes, with no fork or patches.
 
 - **Threads** stream live, survive reloads mid-run, and can be steered, stopped, forked, pinned and moved to another model.
+- **Search** finds threads by title, and by what you and the agent wrote. At startup the server indexes the listed threads that search does not cover yet.
 - **Cards** let the agent draw metrics, tables, choices, confirmations and editable assumptions in the thread.
-- **Canvas** pins one editable table or document beside the thread. Edits go back to the agent as diffs.
+- **Canvas** pins one editable table, document or Mermaid diagram beside the thread. Edits go back to the agent as diffs.
 - **Inbox** collects approvals and questions from every session, plus long runs, scheduled jobs and ideas. Approvals and questions from this app can be answered in place.
 - **Jobs** lists Hermes' scheduled jobs. They can be run, paused and edited; Hermes creates them from a chat.
 - **Memory** edits Hermes' `USER.md` and `MEMORY.md`, and refuses to overwrite a change Hermes made meanwhile.
-- **Push notifications** arrive when a run finishes or needs an answer.
+- **Push notifications** arrive when a run finishes or needs an answer. You can deny an approval from its notification, and allow it once if the notification shows the whole command. Both work only for approvals from this app.
 
 ## How it fits together
 
@@ -25,7 +26,7 @@ phone ── Tailscale Serve ── apps/api ── Hermes /v1/runs, /api/sessio
 | `packages/gen-ui` | Card catalog, canvas model, and the protocol both sides share |
 | `packages/ui` | Theme tokens and base components |
 
-**The Hermes transcript is the only store for cards and canvases.** The agent's tool calls hold what it drew. The user's taps and edits are `[[thc {...}]]` lines at the top of their messages. Folding the transcript rebuilds the interface, so forks and reloads cannot drift. The app's own SQLite file holds only persona tags, run ids, inbox state and push subscriptions.
+**The Hermes transcript is the only store for cards and canvases.** The agent's tool calls hold what it drew. The user's taps and edits are `[[thc {...}]]` lines at the top of their messages. Folding the transcript rebuilds the interface, so forks and reloads cannot drift. The app's own SQLite file holds persona tags, run ids, inbox state and push subscriptions. It also holds two copies made from transcripts: the list of canvases, and the user and assistant text that search reads. Tool output is never copied. Both copies can be rebuilt from Hermes, and deleting a thread deletes them.
 
 ## Security
 
@@ -44,6 +45,7 @@ set -a; . ./.env; set +a
 pnpm dev:api           # http://127.0.0.1:4101
 pnpm dev:web           # http://127.0.0.1:4100
 pnpm check             # lint, types, tests, build
+pnpm smoke             # opens the built app in your installed Chrome; "pnpm smoke home" runs one scenario
 ```
 
 For production, build the `Dockerfile`, publish `127.0.0.1:4101`, mount a volume at `/data`, then run:
@@ -53,6 +55,18 @@ tailscale serve --bg --https=443 http://127.0.0.1:4101
 ```
 
 Installing the app and push notifications both need HTTPS.
+
+### Deploy on merge
+
+After `pnpm check` passes on `main`, the `deploy` job in `.github/workflows/check.yml` joins the tailnet and sends a `git archive` of the commit to the server over SSH. It needs:
+
+- **On the server.** A deploy script that reads the archive on stdin, and a line in `authorized_keys` that limits the CI key to that script: `restrict,command="..." ssh-ed25519 ...`. The logs of this repo's Actions runs are public, so the script must not print container logs. Tailscale SSH takes over port 22, so expose the ordinary SSH server with `tailscale serve --bg --tcp=2222 tcp://127.0.0.1:22`.
+- **In Tailscale.** The tag `tag:ci`, and an OpenID Connect credential for GitHub with that tag, the `Auth Keys: Write` scope, and a subject that matches only this repo's `lab` environment.
+- **In GitHub.** An environment named `lab` that only `main` can use, with the variables `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE` and the secret `DEPLOY_SSH_KEY`.
+
+The deploy does not restart Hermes. Restart it yourself after a change to the MCP tools.
+
+On Android, the installed app appears in the share sheet. After the manifest changes, Android can take a day to load the new one. Reinstalling the app is faster.
 
 ## Connect Hermes
 
@@ -75,10 +89,27 @@ mcp_servers:
     url: http://127.0.0.1:4101/mcp
     headers:
       Authorization: "Bearer ${THC_MCP_TOKEN}"
+
+platform_hints:
+  api_server:
+    replace: >-
+      The client renders GitHub-flavored markdown. Use short paragraphs, lists and tables where they help.
 ```
+
+Hermes' built-in hint for API sessions says to assume plain text, and `platform_hints.api_server.replace` overrides it. The override applies to every client of Hermes' API server, not only THC.
 
 Things learned from Hermes 1.0.4:
 
 - `/v1/runs` ignores a session's stored `system_prompt`. The persona is sent as `instructions` with every run.
 - API sessions do not get the `clarify` tool unless `platform_toolsets` adds it.
 - A steer that arrives after the last step comes back as `pending_steer`. The API sends it as the next message.
+
+## Check when Hermes draws cards
+
+After changing the instructions, the card schemas or the model, run this in the THC container's working directory:
+
+```bash
+node --import tsx scripts/card-check.ts
+```
+
+It sends 10 made-up prompts to the live Hermes, checks which interface tool each one leads to, and exits non-zero if any check fails. It never answers a question or an approval, and it deletes the sessions that it creates. It costs model tokens, and each finished turn, question or approval request sends a push notification.

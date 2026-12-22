@@ -7,6 +7,9 @@ import { reduceLive, startLive, type LiveRun, type RunEvent } from "./transcript
 export const keys = {
   bootstrap: ["bootstrap"] as const,
   threads: ["threads"] as const,
+  // Under "threads", so that a change to any thread also refreshes the search results.
+  search: (query: string) => ["threads", "search", query] as const,
+  archived: ["threads", "archived"] as const,
   thread: (id: string) => ["thread", id] as const,
   suggestions: (id: string, afterId: number) => ["suggestions", id, afterId] as const,
   inbox: ["inbox"] as const,
@@ -18,6 +21,25 @@ export const keys = {
 export const useBootstrap = () => useQuery({ queryKey: keys.bootstrap, queryFn: api.bootstrap, staleTime: 60_000 })
 export const useThreads = () => useQuery({ queryKey: keys.threads, queryFn: api.threads })
 export const useInbox = () => useQuery({ queryKey: keys.inbox, queryFn: api.inbox })
+
+const SEARCH_DEBOUNCE_MS = 200
+
+/** Searches the text of all threads once typing pauses. `hits` always belong to the current query. */
+export function useSearch(input: string) {
+  const query = input.trim()
+  const [settled, setSettled] = useState("")
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(query), SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [query])
+  const current = query !== "" && settled === query
+  const { data, error, isPending } = useQuery({
+    queryKey: keys.search(query),
+    queryFn: ({ signal }) => api.search(query, signal),
+    enabled: current,
+  })
+  return { hits: (current && data) || [], error: current ? error : null, pending: query !== "" && isPending }
+}
 
 export function usePersona(id: string | null | undefined) {
   const { data } = useBootstrap()

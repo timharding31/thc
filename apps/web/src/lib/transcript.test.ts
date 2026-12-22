@@ -1,6 +1,6 @@
 import { encodeMessage, type TranscriptRow } from "@thc/gen-ui/protocol"
 import { describe, expect, it } from "vitest"
-import { buildTurns, reduceLive, rowsBeforeRun, splitBlocks, splitMedia, startLive, type RunEvent } from "./transcript"
+import { buildTurns, reduceLive, rowsBeforeRun, splitBlocks, splitMedia, startLive, turnUsage, type RunEvent } from "./transcript"
 
 let id = 0
 const row = (over: Partial<TranscriptRow>): TranscriptRow => ({
@@ -8,6 +8,28 @@ const row = (over: Partial<TranscriptRow>): TranscriptRow => ({
 })
 const tool = (callId: string, name: string, args: unknown) => ({ id: callId, function: { name, arguments: JSON.stringify(args) } })
 const ev = (seq: number, event: string, over: Partial<RunEvent> = {}): RunEvent => ({ seq, event, timestamp: 100 + seq, ...over })
+
+describe("turnUsage", () => {
+  const run = (startedAt: number, inputTokens: number | null) => ({ input: "again", startedAt, inputTokens, outputTokens: inputTokens })
+  const rows = [
+    row({ content: "again", timestamp: 100 }),
+    row({ role: "assistant", content: "one", timestamp: 101 }),
+    row({ content: "again", timestamp: 105 }),
+    row({ role: "assistant", content: "two", timestamp: 106 }),
+  ]
+  const turns = buildTurns(rows)
+  const counts = (runs: ReturnType<typeof run>[]) => turns.filter(t => t.role === "agent").map(t => turnUsage(rows, turns, runs).get(t.key)?.input)
+
+  it("gives turns with identical text their own run", () => {
+    expect(counts([run(100, 1), run(105, 2)])).toEqual([1, 2])
+  })
+  it("lets a run without counts keep its turn", () => {
+    expect(counts([run(100, null), run(105, 2)])).toEqual([undefined, 2])
+  })
+  it("matches nothing to a run that started long after the rows", () => {
+    expect(counts([run(200, 1)])).toEqual([undefined, undefined])
+  })
+})
 
 describe("buildTurns", () => {
   it("groups tool rounds into one agent turn with timed steps", () => {

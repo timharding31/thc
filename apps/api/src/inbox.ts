@@ -4,7 +4,7 @@ import { now, type Db } from "./db"
 import type { EventBus } from "./events"
 import type { Hermes, HermesSession, Prompt } from "./hermes"
 import type { Idea } from "./mcp"
-import type { Push } from "./push"
+import type { Notification, Push } from "./push"
 import type { Threads } from "./threads"
 
 export interface InboxItem {
@@ -25,6 +25,8 @@ export interface InboxItem {
 const MAX_AGE_SECONDS = 600
 /** Quick replies do not deserve an inbox row. A push is enough. */
 const LONG_RUN_SECONDS = 60
+/** Phones shorten long notifications, so a longer command cannot be allowed from one. */
+const MAX_NOTIFICATION_COMMAND = 100
 
 export function verifySignature(raw: string, header: string | undefined, secret: string): boolean {
   if (!secret || !header) return false
@@ -63,6 +65,7 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
     if (!promptId || !p.session_id) return
     const params = (p.extra.params ?? {}) as Partial<Prompt>
     const session = await hermes.session(p.session_id)
+    if (threads.isRemoved(session.id)) return
     const known = kind === "approval" || kind === "clarify"
     const summary =
       kind === "approval" ? (params.command ?? params.description ?? "") : kind === "clarify" ? cleanQuestion(params.question ?? "") : "Hermes needs a credential"
@@ -74,12 +77,17 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
     threads.changed(session.id)
     // Signal already notifies for its own chats.
     if (session.source === "signal") return
+    const run =
+      prompt?.kind === "approval" && session.source === "api_server"
+        ? await threads.activeRun(session.id).catch(err => console.error("run lookup failed", (err as Error).message))
+        : null
     await push.send({
       title: kind === "approval" ? "Approve a command?" : titleOf(session),
       body: summary.slice(0, 200),
       url: session.source === "api_server" ? `/t/${session.id}` : "/inbox",
       tag: session.id,
       itemId: promptId,
+      answer: prompt && run ? answerData(prompt, run.runId) : undefined,
     })
   }
 
@@ -95,10 +103,11 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       await threads.activeRun(session.id)
       threads.changed(session.id)
     }
+    const messages = await hermes.messages(session.id)
+    if (threads.isRemoved(session.id)) return
+    if (platform === "api_server") threads.indexThread(session.id, messages)
     if (p.extra.interrupted === true) return
     const failed = p.extra.failed === true || p.extra.completed === false
-    const messages = await hermes.messages(session.id)
-    if (platform === "api_server") threads.indexCanvases(session.id, messages)
     const last = messages.findLast(m => m.role === "assistant" && m.content?.trim())
     if (platform === "cron" && !failed && isSilent(last?.content ?? "")) return
     const summary = failed ? "The run stopped before it finished" : plainText(last?.content ?? "Finished").slice(0, 240)
@@ -192,6 +201,20 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       }
     },
   }
+}
+
+function answerData(prompt: Prompt, runId: string): Notification["answer"] {
+  const actions: NonNullable<Notification["answer"]>["actions"] = []
+  if (prompt.choices.includes("once") && isWholeCommand(prompt.command ?? "")) actions.push({ action: "once", title: "Allow once" })
+  if (prompt.choices.includes("deny")) actions.push({ action: "deny", title: "Deny" })
+  if (!actions.length || !Number.isInteger(prompt.execution_generation)) return undefined
+  return { runId, promptId: prompt.prompt_id, generation: prompt.execution_generation, actions }
+}
+
+/** True when a notification shows every character of the command, and Hermes masked none of it. */
+function isWholeCommand(command: string): boolean {
+  // Printable ASCII only: other characters can be invisible, reorder the line or imitate another letter.
+  return command.length <= MAX_NOTIFICATION_COMMAND && /^[ -~]*[!-~][ -~]*$/.test(command) && !/\*\*\*|\.\.\.|redacted/i.test(command)
 }
 
 export const cleanQuestion = (q: string) => q.replace(/\nReply "skip" to skip this question\.$/, "")
