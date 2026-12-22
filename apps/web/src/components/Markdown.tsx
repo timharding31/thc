@@ -67,7 +67,11 @@ const COMPONENTS: Components = {
   td: ({ children }) => <td className="border-b border-line px-3 py-2 align-top">{children}</td>,
 }
 
-function Media({ path }: { path: string }) {
+/** Extensions the API agrees to serve. */
+const SERVED = /\.(png|jpe?g|webp|gif|pdf|md|txt|csv|json)$/i
+const FILE = "flex w-fit max-w-full items-center gap-2 rounded-md border border-line-strong bg-card px-3 py-2 text-sm font-medium text-strong"
+
+export function Media({ path }: { path: string }) {
   const [missing, setMissing] = useState(false)
   const name = path.split("/").at(-1)
   const url = `/api/media?path=${encodeURIComponent(path)}`
@@ -79,12 +83,14 @@ function Media({ path }: { path: string }) {
       </a>
     )
   }
-  return (
-    <a href={url} target="_blank" rel="noreferrer" className="flex w-fit items-center gap-2 rounded-md border border-line-strong bg-card px-3 py-2 text-sm font-medium text-strong hover:bg-wash">
-      <FileText className="size-4 text-dim" />
-      {name}
-    </a>
+  const label = (
+    <>
+      <FileText className="size-4 shrink-0 text-dim" />
+      <span className="min-w-0 truncate">{name}</span>
+    </>
   )
+  if (!SERVED.test(path)) return <span className={FILE}>{label}</span>
+  return <a href={url} target="_blank" rel="noreferrer" className={`${FILE} hover:bg-wash`}>{label}</a>
 }
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {

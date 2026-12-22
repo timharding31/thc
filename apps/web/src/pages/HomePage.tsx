@@ -9,7 +9,7 @@ import { InboxCard } from "../components/InboxCard"
 import { ThreadStatus } from "../components/Shell"
 import { useStartThread } from "../lib/actions"
 import { api } from "../lib/api"
-import { timeAgo, useBootstrap, useInbox, useNow, usePersona, useStored, useThreads } from "../lib/hooks"
+import { timeAgo, useBootstrap, useInbox, useNow, usePersona, usePrefetchThread, useStored, useThreads } from "../lib/hooks"
 
 const ROW = "flex items-center gap-3 px-3.5 py-2.5 outline-focus first:rounded-t-lg last:rounded-b-lg hover:bg-wash focus-visible:outline-2"
 const LIST = "divide-y divide-line rounded-lg border border-line bg-card shadow-card"
@@ -24,6 +24,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
   const [draft, setDraft] = useStored("thc.draft.home", "")
   const persona = usePersona(personaId)
   const start = useStartThread()
+  const prefetch = usePrefetchThread()
   const box = useRef<HTMLTextAreaElement>(null)
   const [starting, setStarting] = useState(false)
 
@@ -31,7 +32,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
   const send = (text: string) => {
     if (!persona || starting) return
     setStarting(true)
-    start.mutate({ personaId: persona.id, text }, { onSuccess: () => setDraft(""), onSettled: () => setStarting(false) })
+    start.mutate({ personaId: persona.id, text }, { onSuccess: () => setDraft(""), onError: () => setDraft(text), onSettled: () => setStarting(false) })
   }
 
   return (
@@ -42,7 +43,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
           {needs.length > 0 && (
             <section>
               <SectionTitle>Needs your call</SectionTitle>
-              <div className="grid gap-2.5">{needs.slice(0, 3).map(i => <InboxCard key={i.id} item={i} compact />)}</div>
+              <div className="grid grid-cols-1 gap-2.5">{needs.slice(0, 3).map(i => <InboxCard key={i.id} item={i} compact />)}</div>
               {needs.length > 3 && <Link to="/inbox" className="mt-2 inline-block text-sm font-medium text-brand-text">{needs.length - 3} more</Link>}
             </section>
           )}
@@ -99,7 +100,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
               </div>
               <div className={LIST}>
                 {threads.data?.slice(0, 8).map(t => (
-                  <Link key={t.id} to={`/t/${t.id}`} className={ROW}>
+                  <Link key={t.id} to={`/t/${t.id}`} onPointerDown={() => prefetch(t.id)} className={ROW}>
                     <Avatar personaId={t.personaId} />
                     <span className={`min-w-0 flex-1 truncate text-sm text-strong ${t.unread ? "font-bold" : "font-medium"}`}>{t.title}</span>
                     <ThreadStatus thread={t} />
@@ -114,7 +115,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
       </main>
       <div className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-2 pb-3">
         {start.error && <div className="mb-2"><ErrorNote error={start.error} /></div>}
-        <Composer ref={box} value={draft} onChange={setDraft} disabled={starting || !persona} onSend={() => send(draft.trim())} placeholder={persona ? `Message ${persona.name}` : "Message"} />
+        <Composer ref={box} value={draft} onChange={setDraft} disabled={starting || !persona} onSend={send} placeholder={persona ? `Message ${persona.name}` : "Message"} />
       </div>
     </div>
   )

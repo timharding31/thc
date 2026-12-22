@@ -125,6 +125,12 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       if (added) bus.emit({ type: "inbox" })
       return added
     },
+    hasIdea: (id: string) => Boolean(db.prepare("SELECT 1 FROM inbox WHERE id = ? AND kind = 'idea'").get(id)),
+    /** Ties an idea to the thread that discusses it, and closes it. */
+    discuss(id: string, sessionId: string) {
+      db.prepare("UPDATE inbox SET session_id = ? WHERE id = ? AND kind = 'idea'").run(sessionId, id)
+      resolve(id)
+    },
     /** Resolves when everything received so far is processed. */
     idle: () => queue,
     receive(raw: string): "accepted" | "duplicate" | "stale" | "invalid" {

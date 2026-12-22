@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { describeEdit, queueEdit, type CanvasEdit } from "@thc/gen-ui/canvas"
 import { decodeMessage, encodeMessage, foldTranscript, resolveToolCall, type CardAction, type TranscriptRow } from "@thc/gen-ui/protocol"
+import type { ChoicePick } from "@thc/gen-ui/react"
 import { Button } from "@thc/ui"
 import { ArrowDown, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -13,12 +14,13 @@ import { ThreadHeader } from "../components/ThreadHeader"
 import { TurnView, UserBubble, type TurnContext } from "../components/Turns"
 import { newId } from "../lib/actions"
 import { api } from "../lib/api"
-import { keys, useLiveRun, useMedia, usePersona, useStored } from "../lib/hooks"
+import { keys, useLiveRun, useMedia, usePersona, useStored, useThreads } from "../lib/hooks"
 import { buildTurns, rowsBeforeRun } from "../lib/transcript"
 import { useStickToEnd } from "../lib/useStickToEnd"
 
 const NO_ROWS: TranscriptRow[] = []
 const NO_EDITS: CanvasEdit[] = []
+const NO_PICKS: ChoicePick[] = []
 
 const asRow = (content: string, i: number): TranscriptRow => ({
   id: -1 - i, role: "user", content, tool_calls: null, tool_call_id: null, tool_name: null, timestamp: 0,
@@ -51,6 +53,8 @@ export function ThreadPage({ id }: { id: string }) {
     // The event stream drives updates. This only covers a missed event.
     refetchInterval: q => (q.state.data?.activeRun ? 5000 : false),
   })
+  // The list already knows the title, so the header does not wait for the transcript.
+  const listed = useThreads().data?.find(t => t.id === id)
   const run = data?.activeRun ?? null
   const rows = data?.messages ?? NO_ROWS
   const live = useLiveRun(id, run)
@@ -60,6 +64,7 @@ export function ThreadPage({ id }: { id: string }) {
 
   const [draft, setDraft] = useStored(`thc.draft.${id}`, "")
   const [edits, setEdits] = useStored<CanvasEdit[]>(`thc.edits.${id}`, NO_EDITS)
+  const [picks, setPicks] = useStored<ChoicePick[]>(`thc.picks.${id}`, NO_PICKS)
   const [outgoing, setOutgoing] = useState<string | null>(null)
   const [steers, setSteers] = useState<{ runId: string; content: string }[]>([])
   const [notice, setNotice] = useState<unknown>(null)
@@ -77,8 +82,8 @@ export function ThreadPage({ id }: { id: string }) {
     return run ? steers.filter(s => s.runId === run.runId && !seen.includes(s.content)).map(s => s.content) : []
   }, [read, steers, run])
 
-  // Fold what is on its way too, so a tap or an edit shows at once.
-  const state = useMemo(() => foldTranscript([...rows, ...[...waiting, ...(outgoing ? [outgoing] : [])].map(asRow)]), [rows, waiting, outgoing])
+  // Fold what is on its way too, so a tap or an edit shows at once. `before` holds the run's input until Hermes saves it.
+  const state = useMemo(() => foldTranscript([...before, ...during, ...[...waiting, ...(outgoing ? [outgoing] : [])].map(asRow)]), [before, during, waiting, outgoing])
   const pending = useMemo(
     () => new Set(waiting.flatMap(w => decodeMessage(w).actions).flatMap(a => ("action" in a && a.action === "assume" ? [`${a.element}/${a.item}`] : []))),
     [waiting],
@@ -113,13 +118,15 @@ export function ThreadPage({ id }: { id: string }) {
       const { actions, text } = decodeMessage(message)
       const unsent = actions.filter((a): a is CanvasEdit => "canvas" in a)
       if (unsent.length) setEdits(unsent)
+      const unsentPicks = actions.filter((a): a is ChoicePick => "action" in a && a.action === "choose")
+      if (unsentPicks.length) setPicks([...picks, ...unsentPicks])
       if (text && !actions.some(a => "action" in a)) setDraft(text)
     },
     onSettled: () => setOutgoing(null),
   })
   const { mutate } = submit
-  const send = () => {
-    mutate(encodeMessage(edits, draft.trim()))
+  const send = (text: string) => {
+    mutate(encodeMessage(edits, text))
     setDraft("")
     setEdits(NO_EDITS)
     toEnd()
@@ -147,14 +154,27 @@ export function ThreadPage({ id }: { id: string }) {
     setParams({}, { replace: true })
   }
 
-  const onAction = useCallback((action: CardAction, summary: string) => mutate(encodeMessage([action], summary)), [mutate])
+  const onAction = useCallback(
+    (actions: CardAction[], summary: string) => {
+      mutate(encodeMessage(actions, summary))
+      setPicks(picks.filter(p => !actions.some(a => a.card === p.card && a.element === p.element)))
+    },
+    [mutate, picks, setPicks],
+  )
   const cardsBusy = busy || outgoing !== null
   const ctx: TurnContext = useMemo(
-    () => ({ state, busy: cardsBusy, pending, onAction, onOpenCanvas: openCanvas }),
-    [state, cardsBusy, pending, onAction, openCanvas],
+    () => ({ state, busy: cardsBusy, pending, picks, onPicks: setPicks, onAction, onOpenCanvas: openCanvas }),
+    [state, cardsBusy, pending, picks, setPicks, onAction, openCanvas],
   )
 
-  if (!data) return <div className="flex-1 p-4"><ErrorNote error={error} /></div>
+  if (!data) {
+    return (
+      <div className="flex h-full min-w-0 flex-1 flex-col">
+        {listed && <ThreadHeader thread={listed} onError={setNotice} />}
+        <div className="mx-auto w-full max-w-2xl flex-1 px-4 py-5"><ErrorNote error={error} /></div>
+      </div>
+    )
+  }
   const readOnly = data.thread.source !== "app"
   const approvals = run?.prompts.filter(p => p.kind === "approval") ?? []
   const question = run?.prompts.find(p => p.kind === "clarify") ?? null

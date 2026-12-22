@@ -2,7 +2,7 @@ import { Pressable } from "@thc/ui"
 import { Brain, Home, Inbox, Pin, Search, Settings, type LucideIcon } from "lucide-react"
 import { NavLink, Outlet, useMatch } from "react-router"
 import type { Thread } from "../lib/api"
-import { useInbox, useThreads } from "../lib/hooks"
+import { useInbox, usePrefetchThread, useThreads } from "../lib/hooks"
 import { Avatar } from "./Bits"
 
 const NAV: { to: string; label: string; icon: LucideIcon }[] = [
@@ -26,6 +26,7 @@ export function ThreadStatus({ thread }: { thread: Thread }) {
 function Sidebar({ onSearch }: { onSearch: () => void }) {
   const needs = useNeedsYou()
   const { data: threads } = useThreads()
+  const prefetch = usePrefetchThread()
   return (
     <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-subtle md:flex">
       <nav className="grid gap-0.5 p-2.5">
@@ -53,6 +54,7 @@ function Sidebar({ onSearch }: { onSearch: () => void }) {
           <NavLink
             key={t.id}
             to={`/t/${t.id}`}
+            onPointerDown={() => prefetch(t.id)}
             className={({ isActive }) =>
               `flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm outline-focus focus-visible:outline-2 ${isActive ? "bg-wash-strong text-strong" : "text-fg hover:bg-wash"}`
             }

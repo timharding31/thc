@@ -49,3 +49,8 @@ export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSe
 export function Checkbox({ className = "", ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
   return <input type="checkbox" className={`size-4.5 shrink-0 cursor-pointer accent-brand ${className}`} {...props} />
 }
+
+/** Opens the system file picker. It has no look of its own: a button clicks it. */
+export function FileInput(props: Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "hidden"> & { ref?: Ref<HTMLInputElement> }) {
+  return <input type="file" hidden {...props} />
+}

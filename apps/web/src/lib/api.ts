@@ -97,8 +97,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   try {
     res = await fetch(`/api${path}`, {
       method,
-      headers: { "X-THC": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { "X-THC": "1", ...(body === undefined || body instanceof FormData ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, "Can't reach lab. Check that Tailscale is on.")
@@ -111,7 +111,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const t = (id: string) => `/threads/${encodeURIComponent(id)}`
 
 export const api = {
-  bootstrap: () => request<{ personas: Persona[]; pushKey: string; hermesReachable: boolean }>("GET", "/bootstrap"),
+  bootstrap: () => request<{ personas: Persona[]; pushKey: string; hermesReachable: boolean; uploads: boolean }>("GET", "/bootstrap"),
   models: () => request<Models>("GET", "/models"),
   canvases: async () => (await request<{ canvases: CanvasRef[] }>("GET", "/canvases")).canvases,
   threads: async () => (await request<{ threads: Thread[] }>("GET", "/threads")).threads,
@@ -123,6 +123,11 @@ export const api = {
   setModel: (id: string, provider: string, model: string) => request("PUT", `${t(id)}/model`, { provider, model }),
   seen: (id: string) => request("POST", `${t(id)}/seen`),
   send: (id: string, text: string, clientId: string) => request<{ runId: string }>("POST", `${t(id)}/messages`, { text, clientId }),
+  upload: (file: File) => {
+    const form = new FormData()
+    form.set("file", file)
+    return request<{ path: string }>("POST", "/uploads", form)
+  },
   answer: (runId: string, prompt: Prompt, value: string) =>
     request("POST", `/runs/${runId}/answer`, {
       kind: prompt.kind,
@@ -133,6 +138,8 @@ export const api = {
   steer: (runId: string, text: string) => request("POST", `/runs/${runId}/steer`, { text }),
   stop: (runId: string) => request("POST", `/runs/${runId}/stop`),
   inbox: async () => (await request<{ items: InboxItem[] }>("GET", "/inbox")).items,
+  discussIdea: async (id: string, personaId: string) =>
+    (await request<{ thread: Thread }>("POST", `/inbox/${encodeURIComponent(id)}/discuss`, { personaId })).thread,
   resolveInbox: (id: string) => request("POST", `/inbox/${encodeURIComponent(id)}/resolve`),
   memory: (target: MemoryTarget) => request<MemoryDoc>("GET", `/memory/${target}`),
   saveMemory: (target: MemoryTarget, entries: string[], version: string) => request<MemoryDoc>("PUT", `/memory/${target}`, { entries, version }),

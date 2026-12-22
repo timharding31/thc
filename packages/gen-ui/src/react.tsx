@@ -10,12 +10,20 @@ import type { CardAction, CardState } from "./protocol"
 
 type ActionInput = CardAction extends infer A ? (A extends CardAction ? Omit<A, "card"> : never) : never
 
+/** A choice the user has made but not sent. */
+export type ChoicePick = Extract<CardAction, { action: "choose" }>
+
 interface CardContext {
   state: CardState
   /** True while a run is active. Decisions wait for the turn to end; assumptions do not. */
   busy: boolean
   /** Assumption edits sent but not yet read by the agent, as "element/item". */
   pending: ReadonlySet<string>
+  /** Options picked but not sent. */
+  picks: ChoicePick[]
+  /** Several questions in one drawing share one send button. */
+  form: boolean
+  pick: (element: string, options: string[]) => void
   act: (action: ActionInput, summary: string) => void
 }
 
@@ -134,14 +142,23 @@ function ConfirmCard({ elementKey, title, consequence, details, confirmLabel = "
   )
 }
 
+const chosenIn = (state: CardState, element: string) => {
+  const decision = state.decisions[element]
+  return decision?.action === "choose" ? decision.options : null
+}
+
+const answerText = ({ question, options }: { question: string; options: { id: string; label: string }[] }, ids: string[]) =>
+  `${question} ${options.filter(o => ids.includes(o.id)).map(o => o.label).join(", ")}`
+
 function ChoiceCard({ elementKey, question, options, multiple }: ElementProps<"ChoiceCard">) {
-  const { state, busy, act } = useCard()
-  const decision = state.decisions[elementKey]
-  const chosen = decision?.action === "choose" ? decision.options : null
-  const [picked, setPicked] = useState<string[]>([])
-  const submit = (ids: string[]) => {
-    const labels = options.filter(o => ids.includes(o.id)).map(o => o.label)
-    act({ element: elementKey, action: "choose", options: ids }, `${question} ${labels.join(", ")}`)
+  const { state, busy, picks, form, pick, act } = useCard()
+  const chosen = chosenIn(state, elementKey)
+  const picked = picks.find(p => p.element === elementKey)?.options ?? []
+  const submit = (ids: string[]) => act({ element: elementKey, action: "choose", options: ids }, answerText({ question, options }, ids))
+  const tap = (option: string) => {
+    if (multiple) pick(elementKey, picked.includes(option) ? picked.filter(x => x !== option) : [...picked, option])
+    else if (form) pick(elementKey, [option])
+    else submit([option])
   }
   const active = chosen ?? picked
   return (
@@ -155,8 +172,8 @@ function ChoiceCard({ elementKey, question, options, multiple }: ElementProps<"C
               key={o.id}
               role={multiple ? "checkbox" : "radio"}
               aria-checked={on}
-              disabled={busy || chosen !== null}
-              onClick={() => (multiple ? setPicked(p => (on ? p.filter(x => x !== o.id) : [...p, o.id])) : submit([o.id]))}
+              disabled={chosen !== null || (busy && !form)}
+              onClick={() => tap(o.id)}
               className={`flex items-center gap-3 rounded-md border px-3.5 py-2.5 ${on ? "border-brand bg-wash" : "border-line-strong hover:bg-wash"} ${chosen && !on ? "opacity-50" : ""}`}
             >
               <span className="min-w-0 flex-1">
@@ -168,7 +185,7 @@ function ChoiceCard({ elementKey, question, options, multiple }: ElementProps<"C
           )
         })}
       </div>
-      {multiple && !chosen && (
+      {multiple && !form && !chosen && (
         <Button variant="primary" className="mt-3" disabled={busy || !picked.length} onClick={() => submit(picked)}>
           Send {picked.length || ""}
         </Button>
@@ -279,19 +296,46 @@ export function GenUi({
   state,
   busy,
   pending = NONE,
+  picks,
+  onPicks,
   onAction,
 }: {
   cardId: string
   state: CardState
   busy: boolean
   pending?: ReadonlySet<string>
-  onAction: (action: CardAction, summary: string) => void
+  picks: ChoicePick[]
+  onPicks: (picks: ChoicePick[]) => void
+  onAction: (actions: CardAction[], summary: string) => void
 }) {
+  const questions = Object.entries(state.spec.elements).filter(([, el]) => el.type === "ChoiceCard")
+  const form = questions.length > 1
+  const open = questions.filter(([key]) => !chosenIn(state, key))
+  const mine = picks.filter(p => p.card === cardId)
+  const ready = open.flatMap(([key, el]) => {
+    const pick = mine.find(p => p.element === key)
+    return pick ? [{ pick, text: answerText(el.props as PropsOf<"ChoiceCard">, pick.options) }] : []
+  })
+  const pick = (element: string, options: string[]) =>
+    onPicks([
+      ...picks.filter(p => p.card !== cardId || p.element !== element),
+      ...(options.length ? [{ card: cardId, element, action: "choose" as const, options }] : []),
+    ])
   return (
-    <Context.Provider value={{ state, busy, pending, act: (action, summary) => onAction({ ...action, card: cardId } as CardAction, summary) }}>
+    <Context.Provider value={{ state, busy, pending, picks: mine, form, pick, act: (action, summary) => onAction([{ ...action, card: cardId } as CardAction], summary) }}>
       <JSONUIProvider registry={registry}>
         <Renderer spec={withKeys(state.spec)} registry={registry} />
       </JSONUIProvider>
+      {form && open.length > 0 && (
+        <Button
+          variant="primary"
+          className="mt-3 w-full sm:w-fit"
+          disabled={busy || !ready.length}
+          onClick={() => onAction(ready.map(r => r.pick), ready.map(r => r.text).join("\n"))}
+        >
+          {ready.length > 0 && ready.length < open.length ? `Send ${ready.length} of ${open.length}` : "Send answers"}
+        </Button>
+      )}
     </Context.Provider>
   )
 }

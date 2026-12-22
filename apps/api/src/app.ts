@@ -5,6 +5,7 @@ import path from "node:path"
 import { serveStatic } from "@hono/node-server/serve-static"
 import { Hono } from "hono"
 import { bodyLimit } from "hono/body-limit"
+import { compress } from "hono/compress"
 import { createMiddleware } from "hono/factory"
 import { secureHeaders } from "hono/secure-headers"
 import { streamSSE } from "hono/streaming"
@@ -15,7 +16,7 @@ import { EventBus } from "./events"
 import { HermesError, type Hermes } from "./hermes"
 import { createInbox, verifySignature } from "./inbox"
 import { handleMcp } from "./mcp"
-import { resolveMedia } from "./media"
+import { resolveMedia, saveUpload } from "./media"
 import { MEMORY_FILES, MemoryConflict, MemoryInvalid, readMemory, writeMemory, type MemoryTarget } from "./memory"
 import type { Push } from "./push"
 import { createThreads } from "./threads"
@@ -63,7 +64,10 @@ export function createApp({
       referrerPolicy: "no-referrer",
     }),
   )
-  app.use(bodyLimit({ maxSize: 2 * 1024 * 1024 }))
+  app.use(compress())
+  const limit = bodyLimit({ maxSize: 2 * 1024 * 1024 })
+  const uploadLimit = bodyLimit({ maxSize: 25 * 1024 * 1024, onError: c => c.json({ error: "Files can be up to 25 MB" }, 413) })
+  app.use((c, next) => (c.req.path === "/api/uploads" ? uploadLimit : limit)(c, next))
   app.onError((err, c) => {
     if (err instanceof HermesError) return c.json({ error: err.message, code: err.code }, err.status as 400)
     if (err instanceof z.ZodError) return c.json({ error: err.issues[0]?.message ?? "Invalid request" }, 400)
@@ -105,6 +109,7 @@ export function createApp({
       personas: personas.map(({ id, name, role, avatar, defaultAssumptions, starters }) => ({ id, name, role, avatar, defaultAssumptions, starters })),
       pushKey: push.publicKey,
       hermesReachable: await hermes.healthy(),
+      uploads: Boolean(config.uploadDir),
     }),
   )
   api.get("/models", async c => {
@@ -200,6 +205,14 @@ export function createApp({
     }
     return c.json({ items: items.map(i => ({ ...i, runId: runs[i.id] ?? null })) })
   })
+  api.post("/inbox/:id/discuss", async c => {
+    const { personaId } = z.strictObject({ personaId: z.string() }).parse(await c.req.json())
+    const id = c.req.param("id")
+    if (!inbox.hasIdea(id)) throw new HermesError(404, "No such idea")
+    const thread = await threads.create(personaId)
+    inbox.discuss(id, thread.id)
+    return c.json({ thread }, 201)
+  })
   api.post("/inbox/:id/resolve", c => {
     inbox.resolve(c.req.param("id"))
     return c.json({ ok: true })
@@ -215,6 +228,12 @@ export function createApp({
     return c.json(await writeMemory(config.memoryDir, target(c.req.param("target")), body.entries, body.version))
   })
 
+  api.post("/uploads", async c => {
+    if (!config.uploadDir) throw new HermesError(404, "Uploads are off")
+    const { file } = await c.req.parseBody()
+    if (!(file instanceof File)) throw new HermesError(400, "No file")
+    return c.json({ path: await saveUpload(config.uploadDir, file) }, 201)
+  })
   api.get("/media", async c => {
     const media = await resolveMedia(c.req.query("path") ?? "", config.mediaRoots)
     if (!media) return c.json({ error: "Not available" }, 404)

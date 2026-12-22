@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react"
+import { CANVAS_TOOL, RENDER_TOOL } from "@thc/gen-ui/protocol"
+import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react"
 import { api, type ActiveRun } from "./api"
 import { reduceLive, startLive, type LiveRun, type RunEvent } from "./transcript"
 
@@ -19,6 +20,12 @@ export const useInbox = () => useQuery({ queryKey: keys.inbox, queryFn: api.inbo
 export function usePersona(id: string | null | undefined) {
   const { data } = useBootstrap()
   return data?.personas.find(p => p.id === id) ?? data?.personas[0]
+}
+
+/** Starts loading a thread when a finger or pointer goes down on its link, before the click lands. */
+export function usePrefetchThread() {
+  const client = useQueryClient()
+  return (id: string) => void client.prefetchQuery({ queryKey: keys.thread(id), queryFn: () => api.thread(id) })
 }
 
 /** One stream says which data went stale. After a reconnect everything is, because events were missed. */
@@ -58,8 +65,8 @@ export function useLiveRun(threadId: string, run: ActiveRun | null | undefined):
       if (/^run\.(completed|failed|cancelled|interrupted)$/.test(event.event)) {
         source.close()
         refresh()
-      } else if (/^(clarify|approval)\./.test(event.event) || event.event === "tool.completed") {
-        // Cards, prompts and steers are read from the saved transcript.
+      } else if (/^(clarify|approval)\./.test(event.event) || (event.event === "tool.completed" && (event.tool === RENDER_TOOL || event.tool === CANVAS_TOOL))) {
+        // Cards and prompts are read from the saved transcript. Other tools draw from the stream alone.
         refresh()
       }
     }
@@ -84,11 +91,11 @@ export function useStored<T>(key: string, initial: T): [T, (next: T) => void] {
     // `initial` is only a fallback. A new literal each render must not matter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [raw])
-  const set = (next: T) => {
+  const set = useCallback((next: T) => {
     if (Array.isArray(next) && !next.length) localStorage.removeItem(key)
     else localStorage.setItem(key, JSON.stringify(next))
     window.dispatchEvent(new Event("thc:storage"))
-  }
+  }, [key])
   return [value, set]
 }
 

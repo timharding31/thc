@@ -1,19 +1,21 @@
 import type { CanvasEdit } from "@thc/gen-ui/canvas"
 import { describeEdit } from "@thc/gen-ui/canvas"
 import type { CardAction, TranscriptState, UserAction } from "@thc/gen-ui/protocol"
-import { GenUi } from "@thc/gen-ui/react"
+import { GenUi, type ChoicePick } from "@thc/gen-ui/react"
 import { Pressable } from "@thc/ui"
 import { PanelRight } from "lucide-react"
 import { memo } from "react"
-import type { ClarifyAnswer, Part, Turn } from "../lib/transcript"
-import { Markdown } from "./Markdown"
+import { splitMedia, type ClarifyAnswer, type Part, type Turn } from "../lib/transcript"
+import { Markdown, Media } from "./Markdown"
 import { RunInspector } from "./RunInspector"
 
 export interface TurnContext {
   state: TranscriptState
   busy: boolean
   pending: ReadonlySet<string>
-  onAction: (action: CardAction, summary: string) => void
+  picks: ChoicePick[]
+  onPicks: (picks: ChoicePick[]) => void
+  onAction: (actions: CardAction[], summary: string) => void
   onOpenCanvas: (id: string) => void
 }
 
@@ -28,7 +30,11 @@ export function UserBubble({ text, actions, state, waiting = false }: { text: st
           {edits.map((e, i) => <li key={i} className="break-words">{describeEdit(e, state.canvases[e.canvas])}</li>)}
         </ul>
       )}
-      <span className="break-words whitespace-pre-wrap">{text.trim()}</span>
+      <div className="grid gap-2 [&>*]:min-w-0">
+        {splitMedia(text).map((part, i) =>
+          part.kind === "media" ? <Media key={i} path={part.path} /> : <span key={i} className="break-words whitespace-pre-wrap">{part.text.trim()}</span>,
+        )}
+      </div>
     </div>
   )
 }
@@ -56,7 +62,7 @@ function PartView({ part, ctx }: { part: Part; ctx: TurnContext }) {
       return part.answers.some(a => a.answer !== null) ? <Answers answers={part.answers} /> : null
     case "card": {
       const card = ctx.state.cards[part.callId]
-      return card ? <GenUi cardId={part.callId} state={card} busy={ctx.busy} pending={ctx.pending} onAction={ctx.onAction} /> : null
+      return card ? <GenUi cardId={part.callId} state={card} busy={ctx.busy} pending={ctx.pending} picks={ctx.picks} onPicks={ctx.onPicks} onAction={ctx.onAction} /> : null
     }
     case "canvas": {
       const canvas = ctx.state.canvases[ctx.state.canvasCalls[part.callId]]

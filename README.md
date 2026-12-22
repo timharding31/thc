@@ -32,6 +32,7 @@ phone ── Tailscale Serve ── apps/api ── Hermes /v1/runs, /api/sessio
 - Webhooks need a valid HMAC signature and are checked for age and replay. The MCP endpoint needs a bearer token.
 - Agent output renders as markdown without raw HTML. The content security policy blocks remote images and scripts, so a prompt-injected reply cannot leak data through an image URL.
 - Files are served only from `THC_MEDIA_ROOTS`.
+- Attached files are saved to `THC_UPLOAD_DIR`, up to 25 MB each. Leave it unset to turn uploads off.
 
 ## Run it
 

@@ -1,4 +1,5 @@
-import { realpath, stat } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import { realpath, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 const TYPES: Record<string, string> = {
@@ -28,4 +29,12 @@ export async function resolveMedia(requested: string, roots: string[]): Promise<
   } catch {
     return null
   }
+}
+
+/** Saves an upload under a name that is unique and safe inside a MEDIA: line. Returns its path. */
+export async function saveUpload(dir: string, file: File): Promise<string> {
+  const { name, ext } = path.parse(file.name.replace(/[^\w.-]+/g, "-"))
+  const target = path.join(dir, `${randomUUID().slice(0, 8)}-${name.slice(-80)}${ext.slice(0, 12)}`)
+  await writeFile(target, Buffer.from(await file.arrayBuffer()), { flag: "wx" })
+  return target
 }
