@@ -148,7 +148,7 @@ describe("threads", () => {
     expect(started.map(s => s.input)).toEqual(["go", "shorter please"])
   })
   it("documents every tool in the instructions", () => {
-    const text = buildInstructions(loadPersonas()[0])
+    const text = buildInstructions(loadPersonas()[0], [])
     for (const word of ["mcp__thc__render_ui", "mcp__thc__set_canvas", "ConfirmCard", "AssumptionStrip"]) expect(text).toContain(word)
   })
 })

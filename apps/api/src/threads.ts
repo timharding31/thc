@@ -53,7 +53,7 @@ interface RunRow {
 
 export type Threads = ReturnType<typeof createThreads>
 
-export function createThreads(db: Db, hermes: Hermes, personas: Persona[], bus: EventBus) {
+export function createThreads(db: Db, hermes: Hermes, personas: Persona[], mediaRoots: string[], bus: EventBus) {
   const getThread = db.prepare("SELECT * FROM threads WHERE session_id = ?")
   const openRuns = db.prepare("SELECT * FROM runs WHERE session_id = ? AND ended_at IS NULL ORDER BY started_at DESC")
   const endRun = db.prepare("UPDATE runs SET ended_at = ? WHERE run_id = ? AND ended_at IS NULL")
@@ -96,7 +96,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], bus: 
   }
 
   async function start(sessionId: string, text: string, key: string): Promise<string> {
-    const instructions = buildInstructions(personaById(rowFor(sessionId)?.persona_id))
+    const instructions = buildInstructions(personaById(rowFor(sessionId)?.persona_id), mediaRoots)
     const run = await hermes.startRun({ input: text, session_id: sessionId, instructions }, key)
     db.prepare("INSERT OR IGNORE INTO runs (run_id, session_id, input, started_at) VALUES (?, ?, ?, ?)").run(run.run_id, sessionId, text, now())
     return run.run_id

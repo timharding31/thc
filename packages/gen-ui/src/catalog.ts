@@ -128,6 +128,16 @@ export const CATALOG_EXAMPLES: Record<ComponentName, Record<string, unknown>> = 
   AssumptionStrip: { items: [{ id: "budget", label: "Budget", value: "under $50" }] },
 }
 
+/** The complete render_ui call shown in the prompt. */
+export const FORM_EXAMPLE = {
+  root: "form",
+  elements: {
+    form: { type: "Stack", props: {}, children: ["day", "size"] },
+    day: { type: "ChoiceCard", props: { question: "Which day?", options: [{ id: "sat", label: "Saturday" }, { id: "sun", label: "Sunday" }] } },
+    size: { type: "ChoiceCard", props: { question: "How many people?", options: [{ id: "two", label: "Two" }, { id: "four", label: "Four" }] } },
+  },
+}
+
 export function catalogPrompt(): string {
   return COMPONENT_NAMES.map(name => `- ${name} ${JSON.stringify(CATALOG_EXAMPLES[name])}`).join("\n")
 }

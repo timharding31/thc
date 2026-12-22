@@ -75,7 +75,14 @@ mcp_servers:
     url: http://127.0.0.1:4101/mcp
     headers:
       Authorization: "Bearer ${THC_MCP_TOKEN}"
+
+platform_hints:
+  api_server:
+    replace: >-
+      The client renders GitHub-flavored markdown. Use short paragraphs, lists and tables where they help.
 ```
+
+Hermes' built-in hint for API sessions says to assume plain text, and `platform_hints.api_server.replace` overrides it. The override applies to every client of Hermes' API server, not only THC.
 
 Things learned from Hermes 1.0.4:
 

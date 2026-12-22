@@ -49,7 +49,7 @@ export function createApp({
   settleMs?: number
 }) {
   const bus = new EventBus()
-  const threads = createThreads(db, hermes, personas, bus)
+  const threads = createThreads(db, hermes, personas, config.mediaRoots, bus)
   const inbox = createInbox(db, hermes, threads, push, bus, settleMs)
   const suggestionCache = new Map<string, string[]>()
   const app = new Hono()
