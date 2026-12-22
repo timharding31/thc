@@ -23,9 +23,7 @@ export function openDb(path: string): Db {
       session_id TEXT NOT NULL,
       input TEXT NOT NULL,
       started_at REAL NOT NULL,
-      ended_at REAL,
-      input_tokens INTEGER,
-      output_tokens INTEGER
+      ended_at REAL
     );
     CREATE INDEX IF NOT EXISTS runs_by_session ON runs (session_id, started_at DESC);
     CREATE TABLE IF NOT EXISTS inbox (
@@ -60,16 +58,17 @@ export function openDb(path: string): Db {
     CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, received_at REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `)
-  const columns = db.prepare("PRAGMA table_info(inbox)").all() as { name: string }[]
-  if (!columns.some(c => c.name === "idea")) db.exec("ALTER TABLE inbox ADD COLUMN idea TEXT")
-  const threadColumns = db.prepare("PRAGMA table_info(threads)").all() as { name: string }[]
+  addColumn(db, "inbox", "idea", "TEXT")
   // Which sessions to ask Hermes about when listing the archive, because its session list leaves them out.
-  if (!threadColumns.some(c => c.name === "archived")) db.exec("ALTER TABLE threads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
-  const runColumns = db.prepare("PRAGMA table_info(runs)").all() as { name: string }[]
-  for (const column of ["input_tokens", "output_tokens"]) {
-    if (!runColumns.some(c => c.name === column)) db.exec(`ALTER TABLE runs ADD COLUMN ${column} INTEGER`)
-  }
+  addColumn(db, "threads", "archived", "INTEGER NOT NULL DEFAULT 0")
+  addColumn(db, "runs", "input_tokens", "INTEGER")
+  addColumn(db, "runs", "output_tokens", "INTEGER")
   return db
+}
+
+/** For a column that databases made by an older version lack. */
+function addColumn(db: Db, table: string, column: string, type: string) {
+  if (!db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
 }
 
 export const now = () => Date.now() / 1000
