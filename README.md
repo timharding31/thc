@@ -56,6 +56,16 @@ tailscale serve --bg --https=443 http://127.0.0.1:4101
 
 Installing the app and push notifications both need HTTPS.
 
+### Deploy on merge
+
+After `pnpm check` passes on `main`, the `deploy` job in `.github/workflows/check.yml` joins the tailnet and sends a `git archive` of the commit to the server over SSH. It needs:
+
+- **On the server.** A deploy script that reads the archive on stdin, and a line in `authorized_keys` that limits the CI key to that script: `restrict,command="..." ssh-ed25519 ...`. The logs of this repo's Actions runs are public, so the script must not print container logs. Tailscale SSH takes over port 22, so expose the ordinary SSH server with `tailscale serve --bg --tcp=2222 tcp://127.0.0.1:22`.
+- **In Tailscale.** The tag `tag:ci`, and an OpenID Connect credential for GitHub with that tag, the `Auth Keys: Write` scope, and a subject that matches only this repo's `lab` environment.
+- **In GitHub.** An environment named `lab` that only `main` can use, with the variables `TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE` and the secret `DEPLOY_SSH_KEY`.
+
+The deploy does not restart Hermes. Restart it yourself after a change to the MCP tools.
+
 On Android, the installed app appears in the share sheet. After the manifest changes, Android can take a day to load the new one. Reinstalling the app is faster.
 
 ## Connect Hermes

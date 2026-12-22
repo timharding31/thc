@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+# One run per branch at a time, so an older commit cannot deploy after a newer one.
+concurrency: check-${{ github.ref }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -22,3 +25,31 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: lab
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ vars.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ vars.TS_AUDIENCE }}
+          tags: tag:ci
+          ping: lab
+      # The server ties this key to its deploy script, which builds the archive, checks its health and rolls back.
+      - env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDGpnn60Wf+H4KY2o1npT56MIrW762hBYuvTkqpcofUi
+        run: |
+          umask 077
+          echo "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/key"
+          echo "[lab]:2222 $HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+          git archive HEAD | ssh -p 2222 -i "$RUNNER_TEMP/key" -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            -o BatchMode=yes -o ServerAliveInterval=30 tim@lab
