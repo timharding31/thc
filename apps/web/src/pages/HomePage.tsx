@@ -2,21 +2,25 @@ import { useQuery } from "@tanstack/react-query"
 import { Button, Pressable } from "@thc/ui"
 import { FileText, Search } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { Link, useSearchParams } from "react-router"
+import { Link, useNavigate, useSearchParams } from "react-router"
 import { Avatar, ErrorNote, SectionTitle } from "../components/Bits"
+import { Cat, type Mood } from "../components/Cat"
 import { Composer } from "../components/Composer"
-import { InboxCard } from "../components/InboxCard"
+import { NeedsYou, useDecisions } from "../components/NeedsYou"
 import { ThreadStatus } from "../components/Shell"
 import { useStartThread } from "../lib/actions"
 import { api } from "../lib/api"
 import { timeAgo, useBootstrap, useInbox, useNow, usePersona, usePrefetchThread, useStored, useThreads } from "../lib/hooks"
+import { morphThread } from "../lib/morph"
 import { takeShares } from "../lib/share"
 
 const ROW = "flex items-center gap-3 px-3.5 py-2.5 outline-focus first:rounded-t-lg last:rounded-b-lg hover:bg-wash focus-visible:outline-2"
+const MOODS = { working: "Working", needs: "Needs you", idle: "Napping" } satisfies Partial<Record<Mood, string>>
 const LIST = "divide-y divide-line rounded-lg border border-line bg-card shadow-card"
 
 export function HomePage({ onSearch }: { onSearch: () => void }) {
   const now = useNow()
+  const navigate = useNavigate()
   const boot = useBootstrap()
   const threads = useThreads()
   const inbox = useInbox()
@@ -53,6 +57,11 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
   }, [share, setParams, setDraft])
 
   const needs = inbox.data?.filter(i => i.bucket === "needs_you" && !i.resolvedAt) ?? []
+  const { cards, leaving, remove } = useDecisions(needs)
+  // Work without a known agent shows the first agent's avatar, so that agent's cat acts for it.
+  const agentOf = (id: string | null) => (boot.data?.personas.find(p => p.id === id) ?? boot.data?.personas[0])?.id
+  const moodOf = (id: string) =>
+    [...needs, ...leaving].some(i => agentOf(i.personaId) === id) ? "needs" : threads.data?.some(t => t.running && t.personaId === id) ? "working" : "idle"
   const send = (text: string, files: File[]) => {
     if (!persona || starting) return
     setStarting(true)
@@ -68,30 +77,29 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
       <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-safe">
         <div className="mx-auto grid max-w-2xl gap-6 px-4 py-5 [&>*]:min-w-0">
           <ErrorNote error={boot.error ?? (boot.data && !boot.data.hermesReachable ? "Hermes is not responding" : null)} />
-          {needs.length > 0 && (
-            <section>
-              <SectionTitle>Needs your call</SectionTitle>
-              <div className="grid grid-cols-1 gap-2.5">{needs.slice(0, 3).map(i => <InboxCard key={i.id} item={i} compact />)}</div>
-              {needs.length > 3 && <Link to="/inbox" className="mt-2 inline-block text-sm font-medium text-brand-text">{needs.length - 3} more</Link>}
-            </section>
-          )}
+          <NeedsYou needs={needs} cards={cards} leaving={leaving} onGone={remove} />
           <section>
             <SectionTitle>Agents</SectionTitle>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 gap-2.5 pt-7">
               {boot.data?.personas.map(p => {
                 const on = p.id === persona?.id
+                const mood = moodOf(p.id)
                 return (
                   <Pressable
                     key={p.id}
+                    data-agent={p.id}
                     aria-pressed={on}
                     onClick={() => {
                       setPersonaId(p.id)
                       box.current?.focus()
                     }}
-                    className={`flex flex-col items-center gap-2 rounded-lg border bg-card px-2 py-3.5 shadow-card ${on ? "border-brand" : "border-line hover:border-line-strong"}`}
+                    className={`flex min-w-0 flex-col items-center rounded-lg border bg-card pb-3 shadow-card ${on ? "border-brand" : "border-line hover:border-line-strong"}`}
                   >
-                    <img src={p.avatar} alt="" className="size-14 rounded-full" />
-                    <span className="text-sm font-semibold text-strong">{p.name}</span>
+                    <span data-cat-stage className="mb-2 flex h-16.5 w-full justify-center border-b border-line">
+                      <Cat avatar={p.avatar} mood={mood} className="-mt-6.5 size-29.5 shrink-0" />
+                    </span>
+                    <span className="text-sm font-semibold text-strong">{p.name}</span>{" "}
+                    <span className={`text-xs font-medium ${mood === "needs" ? "text-need" : mood === "working" ? "text-brand-text" : "text-dim"}`}>{MOODS[mood]}</span>
                   </Pressable>
                 )
               })}
@@ -128,9 +136,21 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
               </div>
               <div className={LIST}>
                 {threads.data?.slice(0, 8).map(t => (
-                  <Link key={t.id} to={`/t/${t.id}`} onPointerDown={() => prefetch(t.id)} className={ROW}>
-                    <Avatar personaId={t.personaId} />
-                    <span className={`min-w-0 flex-1 truncate text-sm text-strong ${t.unread ? "font-bold" : "font-medium"}`}>{t.title}</span>
+                  <Link
+                    key={t.id}
+                    to={`/t/${t.id}`}
+                    data-thread={t.id}
+                    onPointerDown={() => prefetch(t.id)}
+                    onClick={e => {
+                      // The browser opens these in a new tab or window.
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+                      e.preventDefault()
+                      morphThread(t.id, () => void navigate(`/t/${t.id}`))
+                    }}
+                    className={ROW}
+                  >
+                    <span data-morph="thread-avatar"><Avatar personaId={t.personaId} /></span>
+                    <span data-morph="thread-title" className={`min-w-0 flex-1 truncate text-sm text-strong ${t.unread ? "font-bold" : "font-medium"}`}>{t.title}</span>
                     <ThreadStatus thread={t} />
                     <span className="text-xs text-faint">{timeAgo(t.updatedAt, now)}</span>
                   </Link>

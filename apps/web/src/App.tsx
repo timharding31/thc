@@ -23,7 +23,8 @@ const client = new QueryClient({
 export function App() {
   return (
     <QueryClientProvider client={client}>
-      <BrowserRouter>
+      {/* Without React transitions, a page change can finish inside a view transition. */}
+      <BrowserRouter useTransitions={false}>
         <Main />
       </BrowserRouter>
     </QueryClientProvider>
