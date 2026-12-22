@@ -2,11 +2,11 @@ import type { CanvasEdit } from "@thc/gen-ui/canvas"
 import { describeEdit } from "@thc/gen-ui/canvas"
 import type { CardAction, TranscriptState, UserAction } from "@thc/gen-ui/protocol"
 import { GenUi, type ChoicePick } from "@thc/gen-ui/react"
-import { Pressable } from "@thc/ui"
+import { Lightbox, Pressable } from "@thc/ui"
 import { PanelRight } from "lucide-react"
 import { memo } from "react"
 import { splitMedia, type ClarifyAnswer, type Part, type Turn, type Usage } from "../lib/transcript"
-import { Markdown, Media } from "./Markdown"
+import { Markdown, Media, mediaPictures } from "./Markdown"
 import { RunInspector } from "./RunInspector"
 
 export interface TurnContext {
@@ -23,6 +23,19 @@ const isEdit = (a: UserAction): a is CanvasEdit => "canvas" in a
 
 export function UserBubble({ text, actions, state, waiting = false }: { text: string; actions: UserAction[]; state: TranscriptState; waiting?: boolean }) {
   const edits = actions.filter(isEdit)
+  const parts = splitMedia(text)
+  const { pictures, indexes } = mediaPictures(parts)
+  const body = (
+    <div className="grid gap-2 [&>*]:min-w-0">
+      {parts.map((part, i) =>
+        part.kind === "media" ? (
+          <Media key={i} path={part.path} lightboxIndex={indexes.get(i)} />
+        ) : (
+          <span key={i} className="break-words whitespace-pre-wrap">{part.text.trim()}</span>
+        ),
+      )}
+    </div>
+  )
   return (
     <div className={`ml-auto w-fit max-w-5/6 rounded-xl rounded-br-sm border border-line bg-raised px-4 py-2.5 text-reading leading-6 text-strong ${waiting ? "opacity-65" : ""}`}>
       {edits.length > 0 && (
@@ -30,11 +43,7 @@ export function UserBubble({ text, actions, state, waiting = false }: { text: st
           {edits.map((e, i) => <li key={i} className="break-words">{describeEdit(e, state.canvases[e.canvas])}</li>)}
         </ul>
       )}
-      <div className="grid gap-2 [&>*]:min-w-0">
-        {splitMedia(text).map((part, i) =>
-          part.kind === "media" ? <Media key={i} path={part.path} /> : <span key={i} className="break-words whitespace-pre-wrap">{part.text.trim()}</span>,
-        )}
-      </div>
+      {pictures.length > 0 ? <Lightbox pictures={pictures} label="Message images">{body}</Lightbox> : body}
     </div>
   )
 }

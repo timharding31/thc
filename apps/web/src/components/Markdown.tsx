@@ -1,4 +1,4 @@
-import { Button } from "@thc/ui"
+import { Button, Lightbox, LightboxTrigger, type LightboxPicture } from "@thc/ui"
 import { Check, Copy, FileText } from "lucide-react"
 import { Fragment, memo, useRef, useState, type ReactNode } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
@@ -69,19 +69,52 @@ const COMPONENTS: Components = {
 
 /** Extensions the API agrees to serve. */
 const SERVED = /\.(png|jpe?g|webp|gif|pdf|md|txt|csv|json)$/i
+const IMAGE = /\.(png|jpe?g|webp|gif)$/i
 const FILE = "flex w-fit max-w-full items-center gap-2 rounded-md border border-line-strong bg-card px-3 py-2 text-sm font-medium text-strong"
 
-export function Media({ path }: { path: string }) {
+export function isImageMedia(path: string): boolean {
+  return IMAGE.test(path)
+}
+
+export function mediaUrl(path: string): string {
+  return `/api/media?path=${encodeURIComponent(path)}`
+}
+
+export function mediaPictures(parts: ReturnType<typeof splitMedia>): {
+  pictures: LightboxPicture[]
+  indexes: ReadonlyMap<number, number>
+} {
+  const pictures: LightboxPicture[] = []
+  const indexes = new Map<number, number>()
+  parts.forEach((part, i) => {
+    if (part.kind !== "media" || !isImageMedia(part.path)) return
+    indexes.set(i, pictures.length)
+    pictures.push({ src: mediaUrl(part.path), alt: part.path.split("/").at(-1) ?? part.path })
+  })
+  return { pictures, indexes }
+}
+
+export function Media({ path, lightboxIndex }: { path: string; lightboxIndex?: number }) {
   const [missing, setMissing] = useState(false)
-  const name = path.split("/").at(-1)
-  const url = `/api/media?path=${encodeURIComponent(path)}`
+  const name = path.split("/").at(-1) ?? path
+  const url = mediaUrl(path)
   if (missing) return <p className="font-mono text-xs break-all text-faint">{path}</p>
-  if (/\.(png|jpe?g|webp|gif)$/i.test(path)) {
-    return (
-      <a href={url} target="_blank" rel="noreferrer" className="block w-fit">
-        <img src={url} alt={name} loading="lazy" onError={() => setMissing(true)} className="max-h-media rounded-lg border border-line" />
-      </a>
+  if (isImageMedia(path)) {
+    const trigger = (
+      <LightboxTrigger index={lightboxIndex ?? 0} className="w-fit">
+        {imageRef => (
+          <img
+            ref={imageRef}
+            src={url}
+            alt={name}
+            loading="lazy"
+            onError={() => setMissing(true)}
+            className="max-h-media rounded-lg border border-line"
+          />
+        )}
+      </LightboxTrigger>
     )
+    return lightboxIndex !== undefined ? trigger : <Lightbox pictures={[{ src: url, alt: name }]} label={name}>{trigger}</Lightbox>
   }
   const label = (
     <>
@@ -99,15 +132,18 @@ const Block = memo(function Block({ text }: { text: string }) {
 })
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
-  return (
+  const parts = splitMedia(text)
+  const { pictures, indexes } = mediaPictures(parts)
+  const body = (
     <div className="space-y-3 text-reading leading-6.5 break-words">
-      {splitMedia(text).map((part, i) =>
+      {parts.map((part, i) =>
         part.kind === "media" ? (
-          <Media key={i} path={part.path} />
+          <Media key={i} path={part.path} lightboxIndex={indexes.get(i)} />
         ) : (
           <Fragment key={i}>{splitBlocks(part.text).map((block, j) => <Block key={j} text={block} />)}</Fragment>
         ),
       )}
     </div>
   )
+  return pictures.length > 0 ? <Lightbox pictures={pictures} label="Message images">{body}</Lightbox> : body
 })
