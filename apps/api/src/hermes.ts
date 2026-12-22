@@ -81,6 +81,9 @@ export class HermesError extends Error {
   }
 }
 
+/** True when Hermes no longer has what the call asked for. */
+export const isGone = (err: unknown) => err instanceof HermesError && err.status === 404
+
 export const TERMINAL = new Set(["completed", "failed", "cancelled", "interrupted"])
 
 export type Hermes = ReturnType<typeof createHermes>

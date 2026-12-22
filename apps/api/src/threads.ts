@@ -3,7 +3,7 @@ import { decodeMessage, foldTranscript } from "@thc/gen-ui/protocol"
 import type { Persona } from "./config"
 import { now, type Db } from "./db"
 import type { EventBus } from "./events"
-import { HermesError, TERMINAL, type Hermes, type HermesSession, type Prompt } from "./hermes"
+import { HermesError, isGone, TERMINAL, type Hermes, type HermesSession, type Prompt } from "./hermes"
 import { buildInstructions } from "./instructions"
 import { createSearch } from "./search"
 
@@ -75,8 +75,6 @@ const COMPACTION_SECONDS = 60
 /** True when `session` goes on from the compacted `parent`. A fork made before the compaction is a thread of its own. */
 const continues = (session: HermesSession, parent: HermesSession) =>
   parent.end_reason === "compression" && session.started_at >= (parent.ended_at ?? 0) - COMPACTION_SECONDS
-
-const isGone = (err: unknown) => err instanceof HermesError && err.status === 404
 
 export type Threads = ReturnType<typeof createThreads>
 

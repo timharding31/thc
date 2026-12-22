@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { CANVAS_TOOL, RENDER_TOOL, resolveToolCall } from "@thc/gen-ui/protocol"
 import { loadConfig, loadPersonas, type Persona } from "../src/config"
-import { createHermes, HermesError, TERMINAL, type Hermes } from "../src/hermes"
+import { createHermes, isGone, TERMINAL, type Hermes } from "../src/hermes"
 import { buildInstructions } from "../src/instructions"
 
 /**
@@ -192,13 +192,11 @@ async function* runEvents(res: Response): AsyncGenerator<{ event: string; tool?:
   }
 }
 
-const gone = (err: unknown) => err instanceof HermesError && err.status === 404
-
 /** Stops the run, waits until it has ended and deletes the session. Returns what is left behind, or null. */
 async function cleanUp(hermes: Hermes, sessionId: string, runId: string | undefined, pollMs: number, cleanupMs: number): Promise<string | null> {
   const remove = () =>
     hermes.deleteSession(sessionId).catch((err: unknown) => {
-      if (!gone(err)) throw err
+      if (!isGone(err)) throw err
     })
   const deadline = Date.now() + cleanupMs
   let ended = !runId
@@ -206,7 +204,7 @@ async function cleanUp(hermes: Hermes, sessionId: string, runId: string | undefi
   while (Date.now() < deadline) {
     try {
       if (runId && !ended) {
-        ended = await hermes.run(runId).then(run => TERMINAL.has(run.status), gone)
+        ended = await hermes.run(runId).then(run => TERMINAL.has(run.status), isGone)
         if (!ended && !stopped) {
           await hermes.stop(runId)
           stopped = true
