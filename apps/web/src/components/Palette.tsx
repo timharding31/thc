@@ -3,7 +3,7 @@ import { Button, Input, Pressable, Sheet } from "@thc/ui"
 import { Archive, ChevronLeft } from "lucide-react"
 import { useState } from "react"
 import { useNavigate } from "react-router"
-import { api } from "../lib/api"
+import { api, type SearchHit, type Thread } from "../lib/api"
 import { keys, timeAgo, useNow, useSearch, useThreads } from "../lib/hooks"
 import { Avatar, Empty, ErrorNote } from "./Bits"
 
@@ -21,9 +21,30 @@ function Views({ onDone }: { onDone: () => void }) {
   return archive ? <Archived onBack={() => setArchive(false)} onDone={onDone} /> : <Results onArchive={() => setArchive(true)} onDone={onDone} />
 }
 
+function useOpenThread(onDone: () => void) {
+  const navigate = useNavigate()
+  return (id: string) => {
+    onDone()
+    void navigate(`/t/${id}`)
+  }
+}
+
+function ThreadRow({ thread, now, onOpen, className }: { thread: Thread | SearchHit; now: number; onOpen: (id: string) => void; className: string }) {
+  return (
+    <Pressable onClick={() => onOpen(thread.id)} className={`flex items-center gap-3 rounded-md px-2.5 py-2 ${className}`}>
+      <Avatar personaId={thread.personaId} className="size-7" />
+      <span className="grid min-w-0 flex-1">
+        <span className="truncate text-sm font-medium text-strong">{thread.title}</span>
+        {"snippet" in thread && <span className="truncate text-xs text-dim">{thread.snippet}</span>}
+      </span>
+      {"updatedAt" in thread && <span className="text-xs text-faint">{timeAgo(thread.updatedAt, now)}</span>}
+    </Pressable>
+  )
+}
+
 function Results({ onArchive, onDone }: { onArchive: () => void; onDone: () => void }) {
   const { data: threads = [] } = useThreads()
-  const navigate = useNavigate()
+  const go = useOpenThread(onDone)
   const now = useNow()
   const [query, setQuery] = useState("")
   const [index, setIndex] = useState(0)
@@ -32,11 +53,6 @@ function Results({ onArchive, onDone }: { onArchive: () => void; onDone: () => v
   const search = useSearch(query)
   const textHits = search.hits.filter(h => !titleHits.some(t => t.id === h.id))
   const hits = [...titleHits, ...textHits]
-  const go = (id: string | undefined) => {
-    if (!id) return
-    onDone()
-    void navigate(`/t/${id}`)
-  }
   return (
     <div className="min-h-sheet">
       <Input
@@ -52,21 +68,15 @@ function Results({ onArchive, onDone }: { onArchive: () => void; onDone: () => v
         onKeyDown={e => {
           if (e.key === "ArrowDown") setIndex(i => Math.max(0, Math.min(i + 1, hits.length - 1)))
           else if (e.key === "ArrowUp") setIndex(i => Math.max(i - 1, 0))
-          else if (e.key === "Enter") go(hits[index]?.id)
-          else return
+          else if (e.key === "Enter") {
+            if (hits[index]) go(hits[index].id)
+          } else return
           e.preventDefault()
         }}
       />
       <div className="mt-2 grid">
         {hits.map((t, i) => (
-          <Pressable key={t.id} onClick={() => go(t.id)} className={`flex items-center gap-3 rounded-md px-2.5 py-2 ${i === index ? "bg-wash" : "hover:bg-wash"}`}>
-            <Avatar personaId={t.personaId} className="size-7" />
-            <span className="grid min-w-0 flex-1">
-              <span className="truncate text-sm font-medium text-strong">{t.title}</span>
-              {"snippet" in t && <span className="truncate text-xs text-dim">{t.snippet}</span>}
-            </span>
-            {"updatedAt" in t && <span className="text-xs text-faint">{timeAgo(t.updatedAt, now)}</span>}
-          </Pressable>
+          <ThreadRow key={t.id} thread={t} now={now} onOpen={go} className={i === index ? "bg-wash" : "hover:bg-wash"} />
         ))}
       </div>
       <ErrorNote error={search.error} />
@@ -83,7 +93,7 @@ function Results({ onArchive, onDone }: { onArchive: () => void; onDone: () => v
 
 function Archived({ onBack, onDone }: { onBack: () => void; onDone: () => void }) {
   const client = useQueryClient()
-  const navigate = useNavigate()
+  const go = useOpenThread(onDone)
   const now = useNow()
   const { data: threads, error } = useQuery({ queryKey: keys.archived, queryFn: api.archivedThreads })
   const restore = useMutation({
@@ -104,17 +114,7 @@ function Archived({ onBack, onDone }: { onBack: () => void; onDone: () => void }
       <div className="mt-1 grid">
         {threads?.map(t => (
           <div key={t.id} className="flex items-center gap-2 rounded-md pr-2.5 hover:bg-wash">
-            <Pressable
-              onClick={() => {
-                onDone()
-                void navigate(`/t/${t.id}`)
-              }}
-              className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2.5 py-2"
-            >
-              <Avatar personaId={t.personaId} className="size-7" />
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong">{t.title}</span>
-              <span className="text-xs text-faint">{timeAgo(t.updatedAt, now)}</span>
-            </Pressable>
+            <ThreadRow thread={t} now={now} onOpen={go} className="min-w-0 flex-1" />
             <Button size="sm" aria-label={`Restore ${t.title}`} disabled={restore.isPending} onClick={() => restore.mutate(t.id)}>
               Restore
             </Button>
