@@ -1,12 +1,19 @@
-import { useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef } from "react"
 import { Empty, ErrorNote, Page, SectionTitle } from "../components/Bits"
 import { InboxCard } from "../components/InboxCard"
 import type { InboxItem } from "../lib/api"
-import { useInbox } from "../lib/hooks"
+import { useInbox, useWhenVisible } from "../lib/hooks"
+import { closeNotifications } from "../lib/push"
 
 export function InboxPage() {
   const { data: items, error } = useInbox()
   const list = useRef<HTMLDivElement>(null)
+
+  // Job results and prompts from other sources are read here. A thread's notification waits for its thread.
+  const seen = useCallback(() => {
+    if (items) void closeNotifications(n => n.url === "/inbox").catch(err => console.warn("close notifications failed", err))
+  }, [items])
+  useWhenVisible(seen)
 
   // Arrow keys step between decisions, unless focus is in a field or an open sheet.
   useEffect(() => {

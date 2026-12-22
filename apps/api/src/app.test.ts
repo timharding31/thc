@@ -168,7 +168,7 @@ describe("webhooks", () => {
     await call("POST", `/api/threads/${thread.id}/messages`, { text: "go", clientId: "client-0003" })
     runs.get("run_1")!.pending_controls = [{ kind: "approval", prompt_id: "p1", execution_generation: 2, choices: ["once", "deny"] }]
     await hook("on_session_prompt", thread.id, opened)
-    expect(sent).toMatchObject([{ title: "Approve a command?", body: "rm x", url: `/t/${thread.id}` }])
+    expect(sent).toMatchObject([{ title: "Approve a command?", body: "rm x", url: `/t/${thread.id}`, itemId: "p1" }])
     expect(await inbox()).toMatchObject([{ id: "p1", kind: "approval", resolvedAt: null, runId: "run_1" }])
     await hook("on_session_prompt_settled", thread.id, { prompt_id: "p1" })
     expect((await inbox())[0].resolvedAt).not.toBeNull()
@@ -190,7 +190,7 @@ describe("webhooks", () => {
     await hook("on_session_end", "c1", { platform: "cron", completed: true })
     await hook("on_session_end", "c2", { platform: "cron", completed: true })
     expect(sent.map(n => n.body)).toEqual(["All done"])
-    expect(await inbox()).toMatchObject([{ kind: "finished" }])
+    expect(await inbox()).toMatchObject([{ kind: "finished", id: sent[0].itemId }])
   })
   it("drops cron replies marked silent, but not reports that mention the marker", async () => {
     sessions.set("c", session("c", { source: "cron" }))

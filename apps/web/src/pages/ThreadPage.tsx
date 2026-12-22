@@ -4,7 +4,7 @@ import { decodeMessage, encodeMessage, foldTranscript, resolveToolCall, type Car
 import type { ChoicePick } from "@thc/gen-ui/react"
 import { Button, Pressable } from "@thc/ui"
 import { ArrowDown, X } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
 import { Avatar, ErrorNote } from "../components/Bits"
 import { CanvasPane } from "../components/CanvasPane"
@@ -14,7 +14,8 @@ import { ThreadHeader } from "../components/ThreadHeader"
 import { TurnView, UserBubble, type TurnContext } from "../components/Turns"
 import { newId } from "../lib/actions"
 import { api, type ContextMessage } from "../lib/api"
-import { keys, useBootstrap, useLiveRun, useMedia, usePersona, useStored, useThreads } from "../lib/hooks"
+import { keys, useBootstrap, useLiveRun, useMedia, usePersona, useStored, useThreads, useWhenVisible } from "../lib/hooks"
+import { closeNotifications } from "../lib/push"
 import { buildTurns, rowsBeforeRun } from "../lib/transcript"
 import { useStickToEnd } from "../lib/useStickToEnd"
 
@@ -169,16 +170,16 @@ export function ThreadPage({ id }: { id: string }) {
     })
   }
 
-  // Reading a thread clears its unread dot and its inbox entries.
+  // Reading a thread clears its unread dot, its inbox entries and its notification.
   const updatedAt = data?.thread.updatedAt
-  useEffect(() => {
-    const seen = () => {
-      if (updatedAt && !document.hidden) void api.seen(id).catch(err => console.warn("mark seen failed", err))
-    }
-    seen()
-    document.addEventListener("visibilitychange", seen)
-    return () => document.removeEventListener("visibilitychange", seen)
+  const seen = useCallback(() => {
+    if (!updatedAt) return
+    void api
+      .seen(id)
+      .then(() => closeNotifications(n => n.url === `/t/${id}`))
+      .catch(err => console.warn("mark seen failed", err))
   }, [id, updatedAt])
+  useWhenVisible(seen)
 
   const canvases = state.canvasOrder.map(c => state.canvases[c])
   const [closed, setClosed] = useState(false)
