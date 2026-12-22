@@ -91,9 +91,15 @@ importers:
         specifier: ^4.0.1
         version: 4.0.1
     devDependencies:
+      '@hono/node-server':
+        specifier: ^1.19.20
+        version: 1.19.20(hono@4.13.27)
       '@tailwindcss/vite':
         specifier: ^4.1.4
         version: 4.3.5(vite@6.4.6(@types/node@24.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16))
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
       '@types/react':
         specifier: ^19.1.0
         version: 19.3.4
@@ -103,6 +109,12 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^4.4.1
         version: 4.7.0(vite@6.4.6(@types/node@24.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16))
+      hono:
+        specifier: ^4.13.27
+        version: 4.13.27
+      playwright-core:
+        specifier: ^1.66.1
+        version: 1.66.1
       tailwindcss:
         specifier: ^4.1.4
         version: 4.3.5
@@ -2175,6 +2187,11 @@ packages:
     resolution: {integrity: sha512-vCc54+qyIfKC5e2UN28AZKElwqjLINgiIV3RKI8pDu93TjaAJoB3QrgMzEBouy8yOKsXVXdAinO1QArJf9x5WA==}
     engines: {node: '>=16.20.0'}
 
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   postcss@8.5.35:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
     engines: {node: ^10 || ^12 || >=14}
@@ -2945,7 +2962,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 1.19.20(hono@4.13.27)
       ajv: 8.20.0
-      ajv-formats: 3.0.1
+      ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.1.2
@@ -3452,8 +3469,8 @@ snapshots:
 
   agent-base@7.1.4: {}
 
-  ajv-formats@3.0.1:
-    dependencies:
+  ajv-formats@3.0.1(ajv@8.20.0):
+    optionalDependencies:
       ajv: 8.20.0
 
   ajv@8.20.0:
@@ -4461,6 +4478,8 @@ snapshots:
   picomatch@4.0.7: {}
 
   pkce-challenge@5.0.2: {}
+
+  playwright-core@1.66.1: {}
 
   postcss@8.5.35:
     dependencies:

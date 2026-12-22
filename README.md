@@ -44,6 +44,7 @@ set -a; . ./.env; set +a
 pnpm dev:api           # http://127.0.0.1:4101
 pnpm dev:web           # http://127.0.0.1:4100
 pnpm check             # lint, types, tests, build
+pnpm smoke             # opens the built app in your installed Chrome; "pnpm smoke home" runs one scenario
 ```
 
 For production, build the `Dockerfile`, publish `127.0.0.1:4101`, mount a volume at `/data`, then run:
