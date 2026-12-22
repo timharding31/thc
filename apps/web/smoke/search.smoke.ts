@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest"
-import { openSmoke, session } from "./open"
+import { openSmoke, row, session } from "./open"
 
 let smoke: Awaited<ReturnType<typeof openSmoke>>
 beforeEach(async () => {
@@ -8,7 +8,6 @@ beforeEach(async () => {
 
 it("finds a thread by a word in the middle of its transcript, below title matches", async () => {
   const { page, hermes, server, errors } = smoke
-  const row = (id: number, role: string, content: string) => ({ id, role, content, tool_calls: null, tool_call_id: null, tool_name: null, timestamp: id })
   hermes.sessions.set("s1", session("s1", { title: "Dinner ideas", preview: "Plan dinner" }))
   hermes.messages.set("s1", [row(1, "user", "Plan dinner"), row(2, "assistant", "Toast the <b>cardamom</b> first."), row(3, "user", "Thanks")])
   hermes.sessions.set("s2", session("s2", { title: "Cardamom prices" }))

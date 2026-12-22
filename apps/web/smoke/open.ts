@@ -2,7 +2,7 @@ import { once } from "node:events"
 import type { AddressInfo } from "node:net"
 import { fileURLToPath } from "node:url"
 import { serve, type ServerType } from "@hono/node-server"
-import type { TranscriptRow } from "@thc/gen-ui/protocol"
+import { CANVAS_TOOL, type TranscriptRow } from "@thc/gen-ui/protocol"
 import { Hono } from "hono"
 import { chromium } from "playwright-core"
 import { onTestFinished } from "vitest"
@@ -23,6 +23,14 @@ export function session(id: string, over: Partial<HermesSession> = {}): HermesSe
     message_count: 1, preview: "", parent_session_id: null, pinned: false, archived: false, hidden: false, is_internal_child: false, ...over,
   }
 }
+
+export function row(id: number, role: string, content: string, over: Partial<TranscriptRow> = {}): TranscriptRow {
+  return { id, role, content, tool_calls: null, tool_call_id: null, tool_name: null, timestamp: id, ...over }
+}
+
+/** An assistant message that pins a canvas. */
+export const canvasRow = (id: number, content: string, canvas: object) =>
+  row(id, "assistant", content, { tool_calls: [{ id: `c${id}`, function: { name: CANVAS_TOOL, arguments: JSON.stringify(canvas) } }] })
 
 interface HermesData {
   sessions: Map<string, HermesSession>

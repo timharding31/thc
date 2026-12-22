@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest"
-import { openSmoke, session } from "./open"
+import { canvasRow, openSmoke, session } from "./open"
 
 let smoke: Awaited<ReturnType<typeof openSmoke>>
 beforeEach(async () => {
@@ -9,12 +9,7 @@ beforeEach(async () => {
 async function openDiagram(body: string, path = "/t/s1") {
   const { page, hermes } = smoke
   hermes.sessions.set("s1", session("s1"))
-  hermes.messages.set("s1", [
-    {
-      id: 1, role: "assistant", content: "Here it is.", tool_call_id: null, tool_name: null, timestamp: 1,
-      tool_calls: [{ id: "c1", function: { name: "mcp__thc__set_canvas", arguments: JSON.stringify({ canvas_id: "flow", title: "Flow", kind: "diagram", body }) } }],
-    },
-  ])
+  hermes.messages.set("s1", [canvasRow(1, "Here it is.", { canvas_id: "flow", title: "Flow", kind: "diagram", body })])
   await page.goto(path)
   return page.getByRole("region", { name: "Canvas" })
 }
