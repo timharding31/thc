@@ -23,6 +23,8 @@ export interface Config {
   dbPath: string
   memoryDir: string
   mediaRoots: string[]
+  /** Where uploads go. Hermes must see it at the same path. Empty turns uploads off. */
+  uploadDir: string
   webDist: string
   pushContact: string
 }
@@ -43,6 +45,7 @@ export function loadConfig(): Config {
     dbPath: env.THC_DB || "./thc.db",
     memoryDir: env.THC_MEMORY_DIR || "/opt/data/memories",
     mediaRoots: (env.THC_MEDIA_ROOTS ?? "").split(",").map(s => s.trim()).filter(Boolean),
+    uploadDir: env.THC_UPLOAD_DIR || "",
     webDist: env.THC_WEB_DIST || new URL("../../web/dist", import.meta.url).pathname,
     pushContact: env.THC_PUSH_CONTACT || "https://github.com/timharding31/thc",
   }

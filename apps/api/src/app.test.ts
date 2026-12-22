@@ -73,7 +73,7 @@ beforeEach(() => {
   } as unknown as Hermes
   const config: Config = {
     port: 0, host: "", hermesUrl: "", hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [ME], devNoAuth: false,
-    dbPath: ":memory:", memoryDir: path.join(dir, "memories"), mediaRoots: [path.join(dir, "media")], webDist: dir, pushContact: "https://example.com",
+    dbPath: ":memory:", memoryDir: path.join(dir, "memories"), mediaRoots: [path.join(dir, "media")], uploadDir: path.join(dir, "media"), webDist: dir, pushContact: "https://example.com",
   }
   const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async (n: Notification) => (sent.push(n), 1) }
   server = createApp({ config, db: openDb(":memory:"), hermes, personas: loadPersonas(), push, settleMs: 0 })
@@ -223,6 +223,36 @@ describe("media", () => {
   })
 })
 
+describe("uploads", () => {
+  const upload = (name: string, body: string | Uint8Array<ArrayBuffer>) => {
+    const form = new FormData()
+    form.set("file", new File([body], name))
+    return server.app.request("/api/uploads", { method: "POST", body: form, headers: { "Tailscale-User-Login": ME, "X-THC": "1" } })
+  }
+  it("saves a file that can be shown again, and keeps odd names inside the folder", async () => {
+    for (const name of ["my photo.png", "../../escape.png"]) {
+      const { path: saved } = (await (await upload(name, "png")).json()) as { path: string }
+      expect(path.dirname(saved)).toBe(path.join(dir, "media"))
+      expect(await (await call("GET", `/api/media?path=${encodeURIComponent(saved)}`)).text()).toBe("png")
+    }
+  })
+  it("takes files over the JSON limit, up to its own limit", async () => {
+    expect((await upload("a.png", new Uint8Array(3 * 1024 * 1024))).status).toBe(201)
+    expect((await upload("a.png", new Uint8Array(26 * 1024 * 1024))).status).toBe(413)
+  })
+})
+
+describe("compression", () => {
+  it("compresses JSON but leaves event streams alone", async () => {
+    sessions.set("s", session("s", { title: "x".repeat(2000) }))
+    const gzip = { "Accept-Encoding": "gzip" }
+    expect((await call("GET", "/api/threads", undefined, gzip)).headers.get("Content-Encoding")).toBe("gzip")
+    const events = await call("GET", "/api/events", undefined, gzip)
+    expect(events.headers.get("Content-Encoding")).toBeNull()
+    await events.body?.cancel()
+  })
+})
+
 describe("mcp", () => {
   const rpc = (body: unknown, token = "tok") =>
     server.app.request("/mcp", {
@@ -240,6 +270,15 @@ describe("mcp", () => {
     expect(ok).toMatchObject({ result: { content: [{ text: "Shown to the user." }] } })
     const bad = JSON.stringify(await (await tool("render_ui", { root: "a", elements: { a: { type: "MetricCard", props: { label: "x" } } } })).json())
     expect(bad).toContain("elements.a.props.value")
+  })
+  it("links a discussed idea to its thread, and keeps the idea when the thread is deleted", async () => {
+    const idea = { idea_id: "i", title: "Try it", summary: "s", target: "thc", proposal: "p", sources: [] }
+    await tool("raise_idea", idea)
+    const { thread } = (await (await call("POST", "/api/inbox/idea%3Ai/discuss", { personaId: "code" })).json()) as { thread: { id: string } }
+    expect((await inbox())[0]).toMatchObject({ id: "idea:i", sessionId: thread.id, resolvedAt: expect.any(Number) })
+    await call("DELETE", `/api/threads/${thread.id}`)
+    expect((await inbox())[0]).toMatchObject({ id: "idea:i", sessionId: "" })
+    expect((await call("POST", "/api/inbox/nope/discuss", { personaId: "code" })).status).toBe(404)
   })
   it("adds an idea to the inbox once, and rejects unsafe links", async () => {
     const idea = { idea_id: "star:1", title: "Try it", summary: "s", target: "thc", proposal: "p", sources: [{ url: "https://example.com", title: "x" }] }

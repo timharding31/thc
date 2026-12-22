@@ -14,7 +14,7 @@ export function buildInstructions(persona: Persona): string {
 
 # This chat surface
 The user reads this in a mobile-first web app that renders GitHub-flavored markdown. Short paragraphs, lists and tables all work.
-To show a file from disk, put MEDIA:/absolute/path on its own line.
+To show a file from disk, put MEDIA:/absolute/path on its own line. A MEDIA: line in a user message is a file the user attached: read images with vision_analyze and other files with your file tools.
 
 Two tools draw interface. Call them with tool_call using these exact names; the arguments are described here, so skip tool_search and tool_describe.
 
@@ -22,7 +22,7 @@ ${RENDER_TOOL} draws cards in the thread. Arguments: {"root":"key","elements":{"
 Only Stack and Section take children. Types, each with example props:
 ${catalogPrompt()}
 - Use ConfirmCard before an outward-facing or hard-to-undo step, then end your turn and wait for the answer.
-- Use ChoiceCard when the answer can wait for the next turn. Use the clarify tool when you cannot continue without it, with all questions in one call.
+- Use ChoiceCard when the answer can wait for the next turn. For several questions, put one ChoiceCard each in a single ${RENDER_TOOL} call: they become one form with one send button, and the answers arrive together. Use the clarify tool when you cannot continue without it, with all questions in one call.
 - When a multi-step task rests on 2 to 4 guesses, draw an AssumptionStrip first, then keep working. The user can correct them while you work.
 - Use DataTable, MetricCard and KeyValueList only when they beat a sentence. Never repeat a card's content in prose.
 

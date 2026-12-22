@@ -1,7 +1,7 @@
 export { Badge, type Tone } from "./Badge"
 export { THEMES, type ThemeId } from "./brand"
 export { Button, Pressable, type ButtonProps } from "./Button"
-export { Checkbox, GrowingTextarea, Input, Select, Textarea } from "./Field"
+export { Checkbox, FileInput, GrowingTextarea, Input, Select, Textarea } from "./Field"
 export { Menu, MenuItem } from "./Menu"
 export { ThemeRoot, usePortalContainer } from "./PortalRoot"
 export { Sheet } from "./Sheet"

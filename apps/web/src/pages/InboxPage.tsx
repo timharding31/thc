@@ -24,23 +24,26 @@ export function InboxPage() {
     return () => window.removeEventListener("keydown", onKey)
   }, [])
 
+  // A discussed idea and its finished thread are one piece of work, so the thread's entry carries the idea.
+  const ideas = new Map(items?.filter(i => i.idea && i.sessionId).map(i => [i.sessionId, i.title]))
+  const reported = new Set(items?.filter(i => !i.idea).map(i => i.sessionId))
   const groups: [string, InboxItem[]][] = [
     ["Needs you", items?.filter(i => i.bucket === "needs_you" && !i.resolvedAt) ?? []],
     ["Worth seeing", items?.filter(i => i.bucket === "worth_seeing" && !i.resolvedAt) ?? []],
-    ["Done", items?.filter(i => i.resolvedAt).slice(0, 20) ?? []],
+    ["Done", items?.filter(i => i.resolvedAt && !(i.idea && reported.has(i.sessionId))).slice(0, 20) ?? []],
   ]
   return (
     <Page title="Inbox">
       <ErrorNote error={error} />
-      <div ref={list} className="grid gap-6">
+      <div ref={list} className="grid grid-cols-1 gap-6">
         {groups.map(([title, group]) =>
           group.length ? (
             <section key={title}>
               <SectionTitle>{title}</SectionTitle>
-              <div className="grid gap-2.5">
+              <div className="grid grid-cols-1 gap-2.5">
                 {group.map(item => (
                   <div key={item.id} data-item tabIndex={-1} className="rounded-lg outline-focus focus:outline-2">
-                    <InboxCard item={item} />
+                    <InboxCard item={item} idea={item.idea ? undefined : ideas.get(item.sessionId)} />
                   </div>
                 ))}
               </div>

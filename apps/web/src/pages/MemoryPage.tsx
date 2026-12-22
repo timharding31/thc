@@ -22,7 +22,7 @@ export function MemoryPage() {
             role="tab"
             aria-selected={t.id === target}
             onClick={() => setTarget(t.id)}
-            className={`flex-1 rounded-md py-1.5 text-center text-sm font-semibold pointer-coarse:py-2.5 ${t.id === target ? "bg-raised text-strong" : "text-dim"}`}
+            className={`flex flex-1 justify-center rounded-sm py-1.5 text-sm font-semibold pointer-coarse:py-2.5 ${t.id === target ? "bg-raised text-strong" : "text-dim"}`}
           >
             {t.label}
           </Pressable>
@@ -78,7 +78,7 @@ function Entries({ target }: { target: MemoryTarget }) {
   )
   const used = doc.chars / doc.limit
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       <ErrorNote error={save.error} />
       <div className="flex items-center gap-3 text-xs text-dim tabular-nums">
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-raised">
