@@ -186,6 +186,16 @@ describe("webhooks", () => {
     expect(sent.map(n => n.body)).toEqual(["All done"])
     expect(await inbox()).toMatchObject([{ kind: "finished" }])
   })
+  it("drops cron replies marked silent, but not reports that mention the marker", async () => {
+    sessions.set("c", session("c", { source: "cron" }))
+    const replies = ["[SILENT]", "`[SILENT]`", "[SILENT] nothing new", "Checked the feed.\n\nNO_REPLY", "Silent retry succeeded", "The job said [SILENT] twice"]
+    for (const content of replies) {
+      hermes.messages = async () => [{ id: 1, role: "assistant", content, tool_calls: null, tool_call_id: null, tool_name: null, timestamp: 5 }]
+      await hook("on_session_end", "c", { platform: "cron", completed: true })
+    }
+    expect(sent.map(n => n.body)).toEqual(["Silent retry succeeded", "The job said [SILENT] twice"])
+    expect(await inbox()).toHaveLength(2)
+  })
   it("ignores finished Signal turns and subagents", async () => {
     sessions.set("sig", session("sig", { source: "signal" }))
     sessions.set("kid", session("kid", { source: "subagent", is_internal_child: true }))
