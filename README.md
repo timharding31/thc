@@ -9,7 +9,7 @@ A mobile-first web app for [Hermes Agent](https://github.com/NousResearch/hermes
 - **Inbox** collects approvals and questions from every session, plus long runs, scheduled jobs and ideas. Approvals and questions from this app can be answered in place.
 - **Jobs** lists Hermes' scheduled jobs. They can be run, paused and edited; Hermes creates them from a chat.
 - **Memory** edits Hermes' `USER.md` and `MEMORY.md`, and refuses to overwrite a change Hermes made meanwhile.
-- **Push notifications** arrive when a run finishes or needs an answer.
+- **Push notifications** arrive when a run finishes or needs an answer. An approval from this app can be denied from its notification, and allowed once if the notification shows the whole command.
 
 ## How it fits together
 

@@ -424,6 +424,60 @@ describe("webhooks", () => {
     await hook("on_session_prompt_settled", thread.id, { prompt_id: "p1" })
     expect((await inbox())[0].resolvedAt).not.toBeNull()
   })
+  describe("answers from a notification", () => {
+    const ask = async (params: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+      const { thread } = (await (await call("POST", "/api/threads", { personaId: "code" })).json()) as { thread: { id: string } }
+      await call("POST", `/api/threads/${thread.id}/messages`, { text: "go", clientId: "client-0004" })
+      await hook("on_session_prompt", thread.id, { ...opened, params: { choices: ["once", "session", "always", "deny"], ...params }, ...extra })
+      return sent.at(-1)!
+    }
+    const offered = (note: Notification) => note.answer?.actions.map(a => a.action)
+
+    it("offers Allow once and Deny for a short, complete command", async () => {
+      const note = await ask({ command: "rm -rf ./build && ls *.ts" })
+      expect(note.body).toBe("rm -rf ./build && ls *.ts")
+      expect(note.answer).toMatchObject({ runId: "run_1", promptId: "p1", generation: 2 })
+      expect(offered(note)).toEqual(["once", "deny"])
+    })
+    it.each([
+      ["no command", { description: "Delete a file" }],
+      ["a null command", { command: null, description: "Delete a file" }],
+      ["a blank command", { command: "  " }],
+      ["a long command", { command: "x".repeat(150) }],
+      ["a command cut by the push", { command: "x".repeat(300) }],
+      ["two lines", { command: "ls\nrm x" }],
+      ["a trailing newline", { command: "ls\n" }],
+      ["a control character", { command: "ls \u001b[8m rm x" }],
+      ["an invisible character", { command: "ls\u200b x" }],
+      ["an invisible letter", { command: "ls \u3164" }],
+      ["a direction change", { command: "ls \u202Ex mr" }],
+      ["a starred secret", { command: "curl -H 'X-Key: ***' example.com" }],
+      ["a labelled secret", { command: "echo «redacted:key»" }],
+      ["a masked secret", { command: "echo abcd...wxyz" }],
+      ["an ellipsis", { command: "echo abcd…" }],
+      ["no such choice", { command: "ls", choices: ["session", "always", "deny"] }],
+    ])("offers only Deny for %s", async (_, params) => {
+      expect(offered(await ask(params))).toEqual(["deny"])
+    })
+    it("sends no answer data when the prompt cannot be answered", async () => {
+      expect(await ask({ command: "ls", choices: ["session"] })).toMatchObject({ body: "ls", answer: undefined })
+      expect(await ask({ command: "ls" }, { prompt_id: "p2", execution_generation: undefined })).toMatchObject({ body: "ls", answer: undefined })
+      expect(await ask({ question: "Which?", choices: ["once", "deny"] }, { prompt_id: "p3", kind: "clarify" })).toMatchObject({ body: "Which?", answer: undefined })
+    })
+    it("sends no answer data for another platform's session, or without a run", async () => {
+      sessions.set("tg", session("tg", { source: "telegram" }))
+      sessions.set("idle", session("idle"))
+      await hook("on_session_prompt", "tg", opened)
+      await hook("on_session_prompt", "idle", { ...opened, prompt_id: "p2" })
+      expect(sent.map(n => [n.body, n.answer])).toEqual([["rm x", undefined], ["rm x", undefined]])
+    })
+    it("still sends the push when the run lookup fails", async () => {
+      const logged = vi.spyOn(console, "error")
+      hermes.run = async () => Promise.reject(new HermesError(502, "Hermes is not reachable"))
+      expect(await ask({ command: "ls" })).toMatchObject({ body: "ls", answer: undefined })
+      expect(logged).toHaveBeenCalledWith("run lookup failed", "Hermes is not reachable")
+    })
+  })
   it("closes a prompt whose run ended even if the settled event was lost", async () => {
     sessions.set("s", session("s"))
     await hook("on_session_prompt", "s", opened)

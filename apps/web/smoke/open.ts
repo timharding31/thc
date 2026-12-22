@@ -9,7 +9,7 @@ import { onTestFinished } from "vitest"
 import { createApp } from "../../api/src/app"
 import type { Config, Persona } from "../../api/src/config"
 import { openDb } from "../../api/src/db"
-import { createHermes, type HermesSession } from "../../api/src/hermes"
+import { createHermes, type HermesRun, type HermesSession } from "../../api/src/hermes"
 import { createPush } from "../../api/src/push"
 
 const PERSONA: Persona = {
@@ -27,10 +27,15 @@ export function session(id: string, over: Partial<HermesSession> = {}): HermesSe
 interface HermesData {
   sessions: Map<string, HermesSession>
   messages: Map<string, TranscriptRow[]>
+  runs: Map<string, HermesRun>
+  /** Approval answers that arrived, refused ones included. */
+  answers: { runId: string; body: unknown }[]
+  refuseAnswers: boolean
 }
 
 /** The Hermes routes that the scenarios need. Any other route answers 404. */
-function hermesRoutes({ sessions, messages }: HermesData) {
+function hermesRoutes(data: HermesData) {
+  const { sessions, messages, runs, answers } = data
   return new Hono()
     .get("/health", c => c.json({ status: "ok" }))
     .get("/api/sessions", c => c.json({ data: [...sessions.values()].filter(s => s.source === c.req.query("source") && !s.archived) }))
@@ -43,6 +48,14 @@ function hermesRoutes({ sessions, messages }: HermesData) {
       return found ? c.json({ session: Object.assign(found, await c.req.json()) }) : c.json({ error: "Session not found" }, 404)
     })
     .get("/api/sessions/:id/messages", c => c.json({ data: messages.get(c.req.param("id")) ?? [] }))
+    .get("/v1/runs/:id", c => {
+      const found = runs.get(c.req.param("id"))
+      return found ? c.json(found) : c.json({ error: "Run not found" }, 404)
+    })
+    .post("/v1/runs/:id/approval", async c => {
+      answers.push({ runId: c.req.param("id"), body: await c.req.json() })
+      return data.refuseAnswers ? c.json({ error: "Prompt is not pending" }, 409) : c.json({ status: "resolved" })
+    })
 }
 
 async function listen(server: ServerType): Promise<string> {
@@ -59,7 +72,7 @@ async function listen(server: ServerType): Promise<string> {
 
 /** Starts the built app against a made-up Hermes and opens an empty Chrome page. Everything closes when the test ends. */
 export async function openSmoke() {
-  const hermes: HermesData = { sessions: new Map(), messages: new Map() }
+  const hermes: HermesData = { sessions: new Map(), messages: new Map(), runs: new Map(), answers: [], refuseAnswers: false }
   const hermesUrl = await listen(serve({ fetch: hermesRoutes(hermes).fetch, port: 0, hostname: "127.0.0.1" }))
   const config: Config = {
     port: 0, host: "127.0.0.1", hermesUrl, hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [], devNoAuth: true,
@@ -67,7 +80,8 @@ export async function openSmoke() {
     pushContact: "https://example.com", complete: null,
   }
   const db = openDb(config.dbPath)
-  const server = createApp({ config, db, hermes: createHermes(config), personas: [PERSONA], push: createPush(db, config.pushContact) })
+  const push = createPush(db, config.pushContact)
+  const server = createApp({ config, db, hermes: createHermes(config), personas: [PERSONA], push })
   const baseURL = await listen(serve({ fetch: server.app.fetch, port: 0, hostname: config.host }))
 
   const browser = await chromium.launch({ channel: "chrome" })
@@ -81,5 +95,5 @@ export async function openSmoke() {
     if (m.type() === "error") errors.push(`${m.text()} (${m.location().url})`)
   })
   context.on("weberror", e => errors.push(String(e.error())))
-  return { page: await context.newPage(), context, server, db, hermes, errors }
+  return { page: await context.newPage(), context, server, db, push, hermes, errors }
 }
