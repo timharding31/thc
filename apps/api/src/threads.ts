@@ -1,11 +1,11 @@
 import type { TranscriptRow } from "@thc/gen-ui/protocol"
-import { decodeMessage, foldTranscript } from "@thc/gen-ui/protocol"
+import { decodeMessage } from "@thc/gen-ui/protocol"
 import type { Persona } from "./config"
+import { createCopies } from "./copies"
 import { now, type Db } from "./db"
 import type { EventBus } from "./events"
 import { HermesError, isGone, TERMINAL, type Hermes, type HermesSession, type Prompt } from "./hermes"
 import { buildInstructions } from "./instructions"
-import { createSearch } from "./search"
 
 export interface ThreadSummary {
   id: string
@@ -79,7 +79,7 @@ const continues = (session: HermesSession, parent: HermesSession) =>
 export type Threads = ReturnType<typeof createThreads>
 
 export function createThreads(db: Db, hermes: Hermes, personas: Persona[], mediaRoots: string[], bus: EventBus) {
-  const search = createSearch(db)
+  const copies = createCopies(db)
   const removed = new Set<string>()
   const getThread = db.prepare("SELECT * FROM threads WHERE session_id = ?")
   const openRuns = db.prepare("SELECT * FROM runs WHERE session_id = ? AND ended_at IS NULL ORDER BY started_at DESC")
@@ -136,30 +136,15 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     return run.run_id
   }
 
-  function indexCanvases(sessionId: string, messages: TranscriptRow[]) {
-    const { canvases } = foldTranscript(messages)
-    const at = messages.at(-1)?.timestamp ?? now()
-    db.prepare("DELETE FROM canvases WHERE session_id = ?").run(sessionId)
-    const insert = db.prepare("INSERT INTO canvases (session_id, canvas_id, title, updated_at) VALUES (?, ?, ?, ?)")
-    for (const c of Object.values(canvases)) insert.run(sessionId, c.id, c.title, at)
-  }
-
   function indexThread(sessionId: string, messages: TranscriptRow[]) {
     // The thread may have been deleted while its messages were on the way.
     if (removed.has(sessionId)) return
     try {
-      indexCanvases(sessionId, messages)
-      search.index(sessionId, messages)
+      copies.write(sessionId, messages)
     } catch (err) {
       // They are only copies. A full disk must not stop a thread from opening or a push from going out.
       console.error(`Could not index thread ${sessionId}`, err)
     }
-  }
-
-  /** Deletes what `indexThread` wrote. */
-  function forget(sessionId: string) {
-    db.prepare("DELETE FROM canvases WHERE session_id = ?").run(sessionId)
-    search.forget(sessionId)
   }
 
   /** Null when Hermes no longer has the session. Its copies are then deleted. */
@@ -168,7 +153,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       return await hermes.session(id)
     } catch (err) {
       if (!isGone(err)) throw err
-      forget(id)
+      copies.forget(id)
       return null
     }
   }
@@ -238,18 +223,17 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       return
     }
     for (const { id } of threads) {
-      if (search.has(id)) continue
+      if (copies.hasText(id)) continue
       try {
         const messages = await hermes.messages(id)
         // Opening the thread meanwhile indexed newer messages than these.
-        if (!search.has(id)) indexThread(id, messages)
+        if (!copies.hasText(id)) indexThread(id, messages)
       } catch (err) {
         console.error(`Search backfill skipped thread ${id}`, err)
       }
     }
     const listed = new Set(threads.map(t => t.id))
-    const copied = db.prepare("SELECT session_id AS id FROM search_state UNION SELECT session_id FROM canvases").all() as { id: string }[]
-    for (const { id } of copied) {
+    for (const id of copies.sessionIds()) {
       if (listed.has(id)) continue
       try {
         await findSession(id)
@@ -262,11 +246,11 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
   async function searchThreads(query: string): Promise<SearchHit[]> {
     let dropped = false
     const hits = await Promise.all(
-      search.find(query).map(async ({ sessionId, snippet }) => {
+      copies.find(query).map(async ({ sessionId, snippet }) => {
         const session = await findSession(sessionId)
         // A compacted thread goes on under a new id, which has its own rows.
         if (!session || session.hidden || session.is_internal_child || session.end_reason === "compression") {
-          search.forget(sessionId)
+          copies.forgetText(sessionId)
           dropped = true
           return null
         }
@@ -284,8 +268,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     isRemoved: (id: string) => removed.has(id),
     activeRun,
     indexThread,
-    canvases: () =>
-      db.prepare("SELECT session_id AS sessionId, canvas_id AS canvasId, title, updated_at AS updatedAt FROM canvases ORDER BY updated_at DESC LIMIT 6").all(),
+    canvases: copies.canvases,
     list,
     archived,
     backfill,
@@ -294,7 +277,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       // Read the run first: if it ends in between, the messages already include its result.
       const run = await activeRun(id)
       const [session, messages] = await Promise.all([hermes.session(id), hermes.messages(id)]).catch((err: unknown) => {
-        if (isGone(err)) forget(id)
+        if (isGone(err)) copies.forget(id)
         throw err
       })
       indexThread(id, messages)
@@ -333,24 +316,24 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       changed(id)
     },
     async remove(id: string) {
-      const copies = [id]
+      const parts = [id]
       // A compacted conversation leaves its older text under the sessions that it continues.
       let session = await findSession(id)
       while (session?.parent_session_id) {
         const parent = await findSession(session.parent_session_id)
         if (!parent || !continues(session, parent)) break
-        copies.push(parent.id)
+        parts.push(parent.id)
         session = parent
       }
       await hermes.deleteSession(id).catch((err: unknown) => {
         if (!isGone(err)) throw err
       })
-      for (const copy of copies) {
-        removed.add(copy)
-        forget(copy)
+      for (const part of parts) {
+        removed.add(part)
+        copies.forget(part)
         // An idea outlives its thread, or Hermes could raise it again.
-        db.prepare("UPDATE inbox SET session_id = '' WHERE session_id = ? AND kind = 'idea'").run(copy)
-        for (const table of ["threads", "runs", "inbox"]) db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(copy)
+        db.prepare("UPDATE inbox SET session_id = '' WHERE session_id = ? AND kind = 'idea'").run(part)
+        for (const table of ["threads", "runs", "inbox"]) db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(part)
       }
       bus.emit({ type: "threads" })
       bus.emit({ type: "inbox" })
