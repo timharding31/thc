@@ -89,3 +89,13 @@ Things learned from Hermes 1.0.4:
 - `/v1/runs` ignores a session's stored `system_prompt`. The persona is sent as `instructions` with every run.
 - API sessions do not get the `clarify` tool unless `platform_toolsets` adds it.
 - A steer that arrives after the last step comes back as `pending_steer`. The API sends it as the next message.
+
+## Check when Hermes draws cards
+
+After changing the instructions, the card schemas or the model, run this in the THC container's working directory:
+
+```bash
+node --import tsx scripts/card-check.ts
+```
+
+It sends 10 made-up prompts to the live Hermes, checks which interface tool each one leads to, and exits non-zero if any check fails. It never answers a question or an approval, and it deletes the sessions that it creates. It costs model tokens, and each finished turn, question or approval request sends a push notification.
