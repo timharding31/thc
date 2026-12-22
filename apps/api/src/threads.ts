@@ -95,8 +95,8 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     }
   }
 
-  async function start(sessionId: string, text: string, key: string): Promise<string> {
-    const instructions = buildInstructions(personaById(rowFor(sessionId)?.persona_id), mediaRoots)
+  async function start(sessionId: string, text: string, key: string, canvasId?: string): Promise<string> {
+    const instructions = buildInstructions(personaById(rowFor(sessionId)?.persona_id), mediaRoots, canvasId)
     const run = await hermes.startRun({ input: text, session_id: sessionId, instructions }, key)
     db.prepare("INSERT OR IGNORE INTO runs (run_id, session_id, input, started_at) VALUES (?, ?, ?, ?)").run(run.run_id, sessionId, text, now())
     return run.run_id
@@ -198,11 +198,11 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       db.prepare("UPDATE threads SET provider = ?, model = ? WHERE session_id = ?").run(provider, model, id)
       changed(id)
     },
-    async send(id: string, text: string, clientId: string): Promise<{ runId: string }> {
+    async send(id: string, text: string, clientId: string, canvasId?: string): Promise<{ runId: string }> {
       const session = await hermes.session(id)
       if (session.source !== "api_server") throw new HermesError(409, "This thread belongs to Signal. Reply there.")
       if (!ensureRow(session)) upsert.run(id, personas[0].id, null, null, now())
-      const runId = await start(id, text, clientId)
+      const runId = await start(id, text, clientId, canvasId)
       changed(id)
       return { runId }
     },

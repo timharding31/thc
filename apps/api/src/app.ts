@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Readable } from "node:stream"
 import path from "node:path"
 import { serveStatic } from "@hono/node-server/serve-static"
+import { id as canvasId } from "@thc/gen-ui/canvas"
 import { Hono } from "hono"
 import { bodyLimit } from "hono/body-limit"
 import { compress } from "hono/compress"
@@ -166,8 +167,8 @@ export function createApp({
     return c.json({ ok: true })
   })
   api.post("/threads/:id/messages", async c => {
-    const body = z.strictObject({ text, clientId: z.string().regex(/^[\w-]{8,64}$/) }).parse(await c.req.json())
-    return c.json(await threads.send(c.req.param("id"), body.text, body.clientId), 202)
+    const body = z.strictObject({ text, clientId: z.string().regex(/^[\w-]{8,64}$/), canvasId: canvasId.optional() }).parse(await c.req.json())
+    return c.json(await threads.send(c.req.param("id"), body.text, body.clientId, body.canvasId), 202)
   })
   api.get("/threads/:id/suggestions", async c => {
     if (!completer.enabled) return c.json({ suggestions: [] })

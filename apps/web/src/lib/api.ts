@@ -145,7 +145,7 @@ export const api = {
   deleteThread: (id: string) => request("DELETE", t(id)),
   setModel: (id: string, provider: string, model: string) => request("PUT", `${t(id)}/model`, { provider, model }),
   seen: (id: string) => request("POST", `${t(id)}/seen`),
-  send: (id: string, text: string, clientId: string) => request<{ runId: string }>("POST", `${t(id)}/messages`, { text, clientId }),
+  send: (id: string, text: string, clientId: string, canvasId?: string) => request<{ runId: string }>("POST", `${t(id)}/messages`, { text, clientId, canvasId }),
   upload: (file: File) => {
     const form = new FormData()
     form.set("file", file)

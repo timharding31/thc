@@ -6,13 +6,15 @@ import type { Persona } from "./config"
  * Sent as per-run `instructions`. Hermes stores a session's `system_prompt` but does not apply it to /v1/runs,
  * so the persona has to travel with every run.
  */
-export function buildInstructions(persona: Persona, mediaRoots: string[]): string {
+export function buildInstructions(persona: Persona, mediaRoots: string[], canvasId?: string): string {
   const assumptions = persona.defaultAssumptions.length
     ? `\nDefault assumptions unless the user says otherwise: ${persona.defaultAssumptions.join("; ")}.`
     : ""
   const saveFiles = mediaRoots.length
     ? ` Save any file meant for the user in one of these folders, because the app cannot show files from anywhere else: ${mediaRoots.join(", ")}.`
     : ""
+  // The id goes into the prompt unescaped, so callers must have checked it against the canvas id schema.
+  const openCanvas = canvasId ? `\n\nCanvas "${canvasId}" is open beside the thread.` : ""
   return `${persona.systemPrompt}${assumptions}
 
 # This chat surface
@@ -38,5 +40,5 @@ Table: {"canvas_id":"week-plan","title":"Week plan","kind":"table","columns":[{"
 Document: {"canvas_id":"spec","title":"Spec","kind":"document","body":"markdown"}
 Column types: text, number, checkbox. Offer alternatives where a swap is likely. To change a canvas, call again with the same canvas_id and the complete new content.
 
-User messages can start with [[thc {...}]] lines. Those are taps and edits the user made in the app: approve, dismiss, choose, assume (a corrected assumption), or canvas changes with from and to. Treat them as the user's decisions, build on the edited values, and never write such lines yourself.`.trim()
+User messages can start with [[thc {...}]] lines. Those are taps and edits the user made in the app: approve, dismiss, choose, assume (a corrected assumption), or canvas changes with from and to. Treat them as the user's decisions, build on the edited values, and never write such lines yourself.${openCanvas}`.trim()
 }

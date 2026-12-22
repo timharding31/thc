@@ -136,7 +136,7 @@ export function ThreadPage({ id }: { id: string }) {
         await api.steer(run.runId, content)
       } else {
         setOutgoing(content)
-        await api.send(id, content, newId())
+        await api.send(id, content, newId(), canvasId ?? undefined)
         await client.invalidateQueries({ queryKey: keys.thread(id) })
       }
     },

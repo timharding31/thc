@@ -3,7 +3,7 @@ import { issues, type ParseResult } from "./catalog"
 
 /** A canvas is one mutable object pinned beside the thread: an editable table or a markdown document. */
 
-const id = z.string().regex(/^[\w-]{1,64}$/, "use letters, digits, - and _ only")
+export const id = z.string().regex(/^[\w-]{1,64}$/, "use letters, digits, - and _ only")
 export const cellSchema = z.union([z.string().max(2000), z.number(), z.boolean(), z.null()])
 export type Cell = z.infer<typeof cellSchema>
 
