@@ -6,6 +6,7 @@ import { Palette } from "./components/Palette"
 import { Shell } from "./components/Shell"
 import { ApiError } from "./lib/api"
 import { useAppEvents, useStored } from "./lib/hooks"
+import { DemoPage } from "./pages/DemoPage"
 import { HomePage } from "./pages/HomePage"
 import { InboxPage } from "./pages/InboxPage"
 import { JobsPage } from "./pages/JobsPage"
@@ -65,6 +66,7 @@ function Main() {
           <Route path="jobs" element={<JobsPage />} />
           <Route path="memory" element={<MemoryPage />} />
           <Route path="settings" element={<SettingsPage theme={theme} onTheme={setTheme} />} />
+          <Route path="demo" element={<DemoPage theme={theme} onTheme={setTheme} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

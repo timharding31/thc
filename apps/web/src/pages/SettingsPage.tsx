@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button, Pressable, THEMES, type ThemeId } from "@thc/ui"
-import { Check } from "lucide-react"
+import { Check, ChevronRight, FlaskConical } from "lucide-react"
+import { Link } from "react-router"
 import { ErrorNote, Page, SectionTitle } from "../components/Bits"
 import { api } from "../lib/api"
 import { useBootstrap } from "../lib/hooks"
@@ -33,6 +34,17 @@ export function SettingsPage({ theme, onTheme }: { theme: ThemeId; onTheme: (the
           </div>
         </section>
         <Notifications />
+        <section>
+          <SectionTitle>Developer</SectionTitle>
+          <Link
+            to="/demo"
+            className="flex items-center gap-3 rounded-lg border border-line bg-bg px-4 py-3.5 text-sm font-semibold text-strong transition-colors hover:bg-wash focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          >
+            <FlaskConical className="size-4 text-dim" />
+            <span className="flex-1">Dev demo</span>
+            <ChevronRight className="size-4 text-dim" />
+          </Link>
+        </section>
       </div>
     </Page>
   )
