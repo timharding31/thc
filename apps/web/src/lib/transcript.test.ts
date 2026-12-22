@@ -1,6 +1,6 @@
 import { encodeMessage, type TranscriptRow } from "@thc/gen-ui/protocol"
 import { describe, expect, it } from "vitest"
-import { buildTurns, reduceLive, rowsBeforeRun, splitBlocks, splitMedia, startLive, tokens, turnUsage, type RunEvent } from "./transcript"
+import { buildTurns, reduceLive, rowsBeforeRun, splitBlocks, splitMedia, startLive, turnUsage, type RunEvent } from "./transcript"
 
 let id = 0
 const row = (over: Partial<TranscriptRow>): TranscriptRow => ({
@@ -28,12 +28,6 @@ describe("turnUsage", () => {
   })
   it("matches nothing to a run that started long after the rows", () => {
     expect(counts([run(200, 1)])).toEqual([undefined, undefined])
-  })
-})
-
-describe("tokens", () => {
-  it("shortens large counts", () => {
-    expect([950, 3200, 2_900_000].map(tokens)).toEqual(["950", "3.2K", "2.9M"])
   })
 })
 

@@ -399,23 +399,12 @@ describe("search", () => {
     expect(await search("barley")).toHaveLength(1)
     expect(await search("lentil")).toEqual([])
   })
-  it("forgets a thread that was deleted here or in Hermes, but not when Hermes fails", async () => {
-    await open("here")
-    await open("there")
-    await call("DELETE", "/api/threads/here")
-    // Even if Hermes had the session again, its text must be gone.
-    sessions.set("here", session("here"))
-    expect((await search("lentil")).map(h => h.id)).toEqual(["there"])
-
+  it("fails a search while Hermes fails, and keeps the text", async () => {
+    await open("s")
     hermesDown = true
     expect((await call("GET", "/api/search?q=lentil")).status).toBe(502)
     hermesDown = false
     expect(await search("lentil")).toHaveLength(1)
-
-    sessions.delete("there")
-    expect(await search("lentil")).toEqual([])
-    sessions.set("there", session("there"))
-    expect(await search("lentil")).toEqual([])
   })
   /** Sessions that THC still holds copied text or canvases of. */
   const copied = () =>

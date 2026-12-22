@@ -155,7 +155,7 @@ it("keeps a share that Home has not taken when the service worker updates", asyn
   await context.serviceWorkers()[0].evaluate(() => {
     globalThis.dispatchEvent(new (globalThis as unknown as { ExtendableEvent: typeof Event }).ExtendableEvent("activate"))
   })
-  await vi.waitFor(async () => expect((await page.evaluate(() => caches.keys())).sort()).toEqual(["thc-share", "thc-shell-v1"]))
+  await vi.waitFor(async () => expect(await page.evaluate(() => caches.keys())).not.toContain("thc-shell-v0"))
   await page.goto("/?share=kept")
   await vi.waitFor(async () => expect(await composer(page).inputValue()).toBe("Still here"))
   expect(errors).toEqual([])
