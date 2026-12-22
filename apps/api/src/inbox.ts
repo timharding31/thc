@@ -86,7 +86,7 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
     const platform = String(p.extra.platform ?? "")
     if (!p.session_id || (platform !== "api_server" && platform !== "cron")) return
     // The hook fires just before Hermes commits the turn.
-    await new Promise(r => setTimeout(r, settleMs))
+    if (settleMs > 0) await new Promise(r => setTimeout(r, settleMs))
     const session = await hermes.session(p.session_id)
     if (session.is_internal_child || (session.source !== "api_server" && session.source !== "cron")) return
     if (session.end_reason === "cron_suppressed") return
