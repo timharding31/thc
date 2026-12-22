@@ -9,7 +9,7 @@ A mobile-first web app for [Hermes Agent](https://github.com/NousResearch/hermes
 - **Inbox** collects approvals and questions from every session, plus long runs, scheduled jobs and ideas. Approvals and questions from this app can be answered in place.
 - **Jobs** lists Hermes' scheduled jobs. They can be run, paused and edited; Hermes creates them from a chat.
 - **Memory** edits Hermes' `USER.md` and `MEMORY.md`, and refuses to overwrite a change Hermes made meanwhile.
-- **Push notifications** arrive when a run finishes or needs an answer. An approval from this app can be denied from its notification, and allowed once if the notification shows the whole command.
+- **Push notifications** arrive when a run finishes or needs an answer. You can deny an approval from its notification, and allow it once if the notification shows the whole command. Both work only for approvals from this app.
 
 ## How it fits together
 
@@ -56,7 +56,7 @@ tailscale serve --bg --https=443 http://127.0.0.1:4101
 
 Installing the app and push notifications both need HTTPS.
 
-The installed app is in Android's share sheet; it can take a day to pick up a new manifest, and reinstalling is faster.
+On Android, the installed app appears in the share sheet. After the manifest changes, Android can take a day to load the new one. Reinstalling the app is faster.
 
 ## Connect Hermes
 

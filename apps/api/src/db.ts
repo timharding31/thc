@@ -59,7 +59,7 @@ export function openDb(path: string): Db {
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `)
   addColumn(db, "inbox", "idea", "TEXT")
-  // Which sessions to ask Hermes about when listing the archive, because its session list leaves them out.
+  // Hermes leaves archived sessions out of its session list, so this column records which ones to ask it about.
   addColumn(db, "threads", "archived", "INTEGER NOT NULL DEFAULT 0")
   addColumn(db, "runs", "input_tokens", "INTEGER")
   addColumn(db, "runs", "output_tokens", "INTEGER")

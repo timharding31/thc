@@ -215,7 +215,7 @@ async function cleanUp(hermes: Hermes, sessionId: string, runId: string | undefi
         return null
       }
     } catch {
-      // Tried again until the deadline.
+      // The loop tries again until the deadline.
     }
     await sleep(pollMs)
   }

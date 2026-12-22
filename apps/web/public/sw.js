@@ -111,14 +111,14 @@ async function sendAnswer({ url, answer }, value) {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-THC": "1" },
       body: JSON.stringify({ kind: "approval", promptId: answer.promptId, generation: answer.generation, value }),
-      // The server gives Hermes 30 seconds.
+      // Longer than the 30 seconds that the server waits for Hermes.
       signal: AbortSignal.timeout(40_000),
     })
     if (res.ok) return
   } catch {
     // Offline or timed out. The user gets the same notification as for a refusal.
   }
-  // Its own tag, so it cannot replace a newer approval from the same thread.
+  // With the thread's tag, this would replace a newer approval from the same thread.
   await show({ title: "Your answer did not go through", body: "Open the thread to check the approval.", url, tag: `answer:${answer.promptId}` })
 }
 

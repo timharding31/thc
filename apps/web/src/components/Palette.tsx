@@ -15,7 +15,7 @@ export function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (
   )
 }
 
-// Inside the sheet, so that it opens on the search again after it closes.
+// This state is inside the sheet, which drops it on closing. So the palette always opens on the search.
 function Views({ onDone }: { onDone: () => void }) {
   const [archive, setArchive] = useState(false)
   return archive ? <Archived onBack={() => setArchive(false)} onDone={onDone} /> : <Results onArchive={() => setArchive(true)} onDone={onDone} />

@@ -73,8 +73,8 @@ export function createCopies(db: Db) {
     /** The best match of each thread, best thread first. */
     find(input: string): TextMatch[] {
       const query = matchQuery(input)
-      const best = new Map<string, TextMatch>()
       if (!query) return []
+      const best = new Map<string, TextMatch>()
       for (const row of match.iterate(query) as Iterable<unknown> as Iterable<TextMatch>) {
         if (!best.has(row.sessionId)) best.set(row.sessionId, row)
         if (best.size === MAX_THREADS) break

@@ -56,7 +56,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
   const send = (text: string, files: File[]) => {
     if (!persona || starting) return
     setStarting(true)
-    // Not callbacks of `mutate`: they do not run when the user leaves Home during an upload, and the sent text would stay in the draft.
+    // Callbacks passed to `mutate` do not run if the user leaves Home during an upload, and the sent text would stay in the draft.
     void start
       .mutateAsync({ personaId: persona.id, text, files })
       .then(() => setDraft(""), () => setDraft(text))

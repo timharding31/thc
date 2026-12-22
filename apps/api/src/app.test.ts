@@ -152,7 +152,7 @@ describe("archived threads", () => {
     sessions.get("restored")!.archived = false
     sessions.delete("deleted")
     expect(await archivedIds()).toEqual([])
-    // Were the records still there, these would be listed again.
+    // If THC still had the records, it would list both threads again.
     sessions.get("restored")!.archived = true
     sessions.set("deleted", deleted)
     expect(await archivedIds()).toEqual([])

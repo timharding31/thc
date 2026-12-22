@@ -24,6 +24,6 @@ export async function takeShares(): Promise<Share> {
   return {
     text: forms.map(shareText).filter(Boolean).join("\n"),
     // A form with no file picked still sends one empty file.
-    files: forms.flatMap(form => form.getAll("files")).filter(f => f instanceof File && f.size > 0) as File[],
+    files: forms.flatMap(form => form.getAll("files")).filter(f => f instanceof File).filter(f => f.size > 0),
   }
 }

@@ -184,7 +184,7 @@ export function Composer({
             assignRef(ref, node)
           }}
           value={value}
-          // Uploads take a while, and text typed meanwhile would be lost when the message goes out.
+          // Sending clears the draft, so text typed during the upload would be lost.
           readOnly={sendingHeld}
           ghost={ghost}
           ghostActive={swiping}

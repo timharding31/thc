@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react"
 
 const HUES = ["brand", "purple", "success", "warning", "danger", "need"]
 
-/** Mermaid needs plain color values, and the tokens use oklch(), color-mix() and transparency. So paint each one on the card color and read the pixel. */
+/** Mermaid needs plain color values, and the tokens use oklch(), color-mix() and transparency. So this paints each one on the card color and reads the pixel. */
 function themeVariables(el: HTMLElement) {
   const style = getComputedStyle(el)
   const token = (name: string) => style.getPropertyValue(name).trim()

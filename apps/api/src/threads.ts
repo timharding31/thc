@@ -72,7 +72,7 @@ interface RunRow {
 /** Hermes can create the session that continues a compacted one shortly before it ends the old one. */
 const COMPACTION_SECONDS = 60
 
-/** True when `session` goes on from the compacted `parent`. A fork made before the compaction is a thread of its own. */
+/** True when `session` continues the compacted `parent`. A fork made before the compaction is a thread of its own. */
 const continues = (session: HermesSession, parent: HermesSession) =>
   parent.end_reason === "compression" && session.started_at >= (parent.ended_at ?? 0) - COMPACTION_SECONDS
 
@@ -90,7 +90,6 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
   const upsert = db.prepare(
     "INSERT INTO threads (session_id, persona_id, provider, model, seen_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (session_id) DO NOTHING",
   )
-
   const setArchived = db.prepare("UPDATE threads SET archived = ? WHERE session_id = ?")
 
   const rowFor = (id: string) => getThread.get(id) as ThreadRow | undefined
@@ -137,7 +136,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
   }
 
   function indexThread(sessionId: string, messages: TranscriptRow[]) {
-    // The thread may have been deleted while its messages were on the way.
+    // The thread may have been deleted while Hermes sent its messages.
     if (removed.has(sessionId)) return
     try {
       copies.write(sessionId, messages)
@@ -212,7 +211,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
 
   /**
    * Indexes the listed threads that have no search entry, and drops the copies of sessions deleted in Hermes.
-   * One request at a time. Never rejects: the next start tries again.
+   * It sends one request at a time. It never rejects, because the next start tries again.
    */
   async function backfill() {
     let threads: ThreadSummary[]
@@ -226,7 +225,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       if (copies.hasText(id)) continue
       try {
         const messages = await hermes.messages(id)
-        // Opening the thread meanwhile indexed newer messages than these.
+        // If the user opened the thread meanwhile, that indexed newer messages than these.
         if (!copies.hasText(id)) indexThread(id, messages)
       } catch (err) {
         console.error(`Search backfill skipped thread ${id}`, err)
@@ -248,7 +247,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     const hits = await Promise.all(
       copies.find(query).map(async ({ sessionId, snippet }) => {
         const session = await findSession(sessionId)
-        // A compacted thread goes on under a new id, which has its own rows.
+        // A compacted thread continues under a new id, which has its own rows.
         if (!session || session.hidden || session.is_internal_child || session.end_reason === "compression") {
           copies.forgetText(sessionId)
           dropped = true
@@ -258,7 +257,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
         return { id, title, personaId, snippet }
       }),
     )
-    // The dropped sessions took places that weaker matches can now have.
+    // The dropped sessions counted toward the limit, so search again to fill their places.
     return dropped ? searchThreads(query) : hits.filter(h => h !== null)
   }
 
