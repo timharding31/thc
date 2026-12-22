@@ -139,6 +139,7 @@ export function createApp({
   )
 
   api.get("/canvases", c => c.json({ canvases: threads.canvases() }))
+  api.get("/search", async c => c.json({ hits: await threads.search((c.req.query("q") ?? "").slice(0, 200)) }))
   api.get("/threads", async c => c.json({ threads: await threads.list() }))
   api.post("/threads", async c => {
     const body = z.strictObject({ personaId: z.string(), model: modelPick.optional() }).parse(await c.req.json())

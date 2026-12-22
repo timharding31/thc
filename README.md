@@ -3,6 +3,7 @@
 A mobile-first web app for [Hermes Agent](https://github.com/NousResearch/hermes-agent). It talks to a stock Hermes, with no fork or patches.
 
 - **Threads** stream live, survive reloads mid-run, and can be steered, stopped, forked, pinned and moved to another model.
+- **Search** finds threads by title, and by the text of any thread that was opened or finished a run in this app.
 - **Cards** let the agent draw metrics, tables, choices, confirmations and editable assumptions in the thread.
 - **Canvas** pins one editable table or document beside the thread. Edits go back to the agent as diffs.
 - **Inbox** collects approvals and questions from every session, plus long runs, scheduled jobs and ideas. Approvals and questions from this app can be answered in place.
@@ -25,7 +26,7 @@ phone ── Tailscale Serve ── apps/api ── Hermes /v1/runs, /api/sessio
 | `packages/gen-ui` | Card catalog, canvas model, and the protocol both sides share |
 | `packages/ui` | Theme tokens and base components |
 
-**The Hermes transcript is the only store for cards and canvases.** The agent's tool calls hold what it drew. The user's taps and edits are `[[thc {...}]]` lines at the top of their messages. Folding the transcript rebuilds the interface, so forks and reloads cannot drift. The app's own SQLite file holds only persona tags, run ids, inbox state and push subscriptions.
+**The Hermes transcript is the only store for cards and canvases.** The agent's tool calls hold what it drew. The user's taps and edits are `[[thc {...}]]` lines at the top of their messages. Folding the transcript rebuilds the interface, so forks and reloads cannot drift. The app's own SQLite file holds persona tags, run ids, inbox state and push subscriptions. It also holds two copies made from transcripts: the list of canvases, and the user and assistant text that search reads. Tool output is never copied. Both copies can be rebuilt from Hermes, and deleting a thread deletes them.
 
 ## Security
 

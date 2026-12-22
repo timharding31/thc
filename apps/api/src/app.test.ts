@@ -21,6 +21,7 @@ let dir: string
 let sessions: Map<string, HermesSession>
 let runs: Map<string, HermesRun>
 let sent: Notification[]
+let hermesDown: boolean
 let hermes: Hermes
 let server: ReturnType<typeof createApp>
 let started: { input: string; instructions: string }[]
@@ -40,8 +41,10 @@ beforeEach(() => {
   sessions = new Map()
   runs = new Map()
   sent = []
+  hermesDown = false
   started = []
   const find = async (id: string) => {
+    if (hermesDown) throw new HermesError(502, "Hermes is not reachable")
     const s = sessions.get(id)
     if (!s) throw new HermesError(404, "Session not found")
     return s
@@ -169,6 +172,91 @@ describe("threads", () => {
   it("documents every tool in the instructions", () => {
     const text = buildInstructions(loadPersonas()[0], [])
     for (const word of ["mcp__thc__render_ui", "mcp__thc__set_canvas", "ConfirmCard", "AssumptionStrip"]) expect(text).toContain(word)
+  })
+})
+
+describe("search", () => {
+  const row = (id: number, role: string, content: string | null, over = {}) => ({ id, role, content, tool_calls: null, tool_call_id: null, tool_name: null, timestamp: id, ...over })
+  let rows: ReturnType<typeof row>[]
+  const search = async (q: string) => {
+    const res = await call("GET", `/api/search?q=${encodeURIComponent(q)}`)
+    expect(res.status, q).toBe(200)
+    return ((await res.json()) as { hits: { id: string; title: string; snippet: string }[] }).hits
+  }
+  const open = async (id: string, over: Partial<HermesSession> = {}) => {
+    sessions.set(id, session(id, over))
+    expect((await call("GET", `/api/threads/${id}`)).status).toBe(200)
+  }
+  beforeEach(() => {
+    rows = [
+      row(1, "system", "sysword"),
+      row(2, "user", '[[thc {"card":"cardword","element":"send","action":"approve"}]]\nPlan the lentil soup'),
+      row(3, "assistant", "Checking the pantry", { tool_calls: [{ id: "c", function: { name: "read_file", arguments: '{"path":"argword"}' } }] }),
+      row(4, "tool", "resultword", { tool_call_id: "c", tool_name: "read_file" }),
+      row(5, "assistant", "The soup needs <b>cardamom</b>"),
+    ]
+    hermes.messages = async () => rows
+  })
+
+  it("finds user and assistant text, but no tool output, tool arguments, system rows or action lines", async () => {
+    await open("s")
+    expect(await search("lentil")).toMatchObject([{ id: "s", title: "Title s", snippet: "Plan the lentil soup" }])
+    expect(await search("pantry")).toHaveLength(1)
+    expect(await search("carda")).toMatchObject([{ snippet: "The soup needs <b>cardamom</b>" }])
+    for (const word of ["resultword", "argword", "sysword", "cardword", "approve"]) expect(await search(word), word).toEqual([])
+  })
+  it("returns one hit for a thread with several matches", async () => {
+    await open("s")
+    await open("t")
+    expect((await search("soup")).map(h => h.id).sort()).toEqual(["s", "t"])
+  })
+  it("treats every query as plain words", async () => {
+    await open("s")
+    for (const q of ["", '"', "'", "-", "*", '"" -- *', "AND", "NOT soup", "NEAR(soup", "text:soup", "(", "^", "\0", "soup\0", "x ".repeat(5000)]) await search(q)
+    expect(await search('"lentil - soup')).toHaveLength(1)
+  })
+  it("indexes a thread when its run ends, even if the user stopped it", async () => {
+    sessions.set("s", session("s"))
+    await hook("on_session_end", "s", { platform: "api_server", completed: true })
+    expect(await search("lentil")).toHaveLength(1)
+    rows = [...rows, row(6, "user", "Add turmeric")]
+    await hook("on_session_end", "s", { platform: "api_server", interrupted: true })
+    expect(await search("turmeric")).toHaveLength(1)
+  })
+  it("rewrites a thread's rows only when its last message changed", async () => {
+    await open("s")
+    rows = rows.map(r => (r.id === 2 ? { ...r, content: "Plan the barley stew" } : r))
+    await open("s")
+    expect(await search("barley")).toEqual([])
+    rows = [...rows, row(6, "assistant", "Done")]
+    await open("s")
+    expect(await search("barley")).toHaveLength(1)
+    expect(await search("lentil")).toEqual([])
+  })
+  it("forgets a thread that was deleted here or in Hermes, but not when Hermes fails", async () => {
+    await open("here")
+    await open("there")
+    await call("DELETE", "/api/threads/here")
+    // Even if Hermes had the session again, its text must be gone.
+    sessions.set("here", session("here"))
+    expect((await search("lentil")).map(h => h.id)).toEqual(["there"])
+
+    hermesDown = true
+    expect((await call("GET", "/api/search?q=lentil")).status).toBe(502)
+    hermesDown = false
+    expect(await search("lentil")).toHaveLength(1)
+
+    sessions.delete("there")
+    expect(await search("lentil")).toEqual([])
+    sessions.set("there", session("there"))
+    expect(await search("lentil")).toEqual([])
+  })
+  it("leaves out hidden, internal and compacted sessions, and keeps archived ones", async () => {
+    await open("hidden", { hidden: true })
+    await open("kid", { is_internal_child: true })
+    await open("old", { end_reason: "compression" })
+    await open("archived", { archived: true })
+    expect((await search("lentil")).map(h => h.id)).toEqual(["archived"])
   })
 })
 

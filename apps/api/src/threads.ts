@@ -5,6 +5,7 @@ import { now, type Db } from "./db"
 import type { EventBus } from "./events"
 import { HermesError, TERMINAL, type Hermes, type HermesSession, type Prompt } from "./hermes"
 import { buildInstructions } from "./instructions"
+import { createSearch } from "./search"
 
 export interface ThreadSummary {
   id: string
@@ -19,6 +20,14 @@ export interface ThreadSummary {
   pinned: boolean
   archived: boolean
   parentId: string | null
+}
+
+export interface SearchHit {
+  id: string
+  title: string
+  personaId: string
+  /** Raw transcript text. Never render it as HTML. */
+  snippet: string
 }
 
 export interface ActiveRun {
@@ -54,6 +63,7 @@ interface RunRow {
 export type Threads = ReturnType<typeof createThreads>
 
 export function createThreads(db: Db, hermes: Hermes, personas: Persona[], mediaRoots: string[], bus: EventBus) {
+  const search = createSearch(db)
   const getThread = db.prepare("SELECT * FROM threads WHERE session_id = ?")
   const openRuns = db.prepare("SELECT * FROM runs WHERE session_id = ? AND ended_at IS NULL ORDER BY started_at DESC")
   const endRun = db.prepare("UPDATE runs SET ended_at = ? WHERE run_id = ? AND ended_at IS NULL")
@@ -110,6 +120,11 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     for (const c of Object.values(canvases)) insert.run(sessionId, c.id, c.title, at)
   }
 
+  function indexThread(sessionId: string, messages: TranscriptRow[]) {
+    indexCanvases(sessionId, messages)
+    search.index(sessionId, messages)
+  }
+
   async function activeRun(sessionId: string): Promise<ActiveRun | null> {
     let active: ActiveRun | null = null
     for (const row of openRuns.all(sessionId) as unknown as RunRow[]) {
@@ -141,7 +156,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
   return {
     summarize,
     activeRun,
-    indexCanvases,
+    indexThread,
     canvases: () =>
       db.prepare("SELECT session_id AS sessionId, canvas_id AS canvasId, title, updated_at AS updatedAt FROM canvases ORDER BY updated_at DESC LIMIT 6").all(),
     async list(): Promise<ThreadSummary[]> {
@@ -151,11 +166,29 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
         .map(summarize)
         .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
     },
+    async search(query: string): Promise<SearchHit[]> {
+      const hits = await Promise.all(
+        search.find(query).map(async ({ sessionId, snippet }) => {
+          try {
+            const session = await hermes.session(sessionId)
+            // A compacted thread goes on under a new id, which has its own rows.
+            if (session.hidden || session.is_internal_child || session.end_reason === "compression") return null
+            const { id, title, personaId } = summarize(session)
+            return { id, title, personaId, snippet }
+          } catch (err) {
+            if (!(err instanceof HermesError && err.status === 404)) throw err
+            search.forget(sessionId)
+            return null
+          }
+        }),
+      )
+      return hits.filter(h => h !== null)
+    },
     async get(id: string): Promise<ThreadDetail> {
       // Read the run first: if it ends in between, the messages already include its result.
       const run = await activeRun(id)
       const [session, messages] = await Promise.all([hermes.session(id), hermes.messages(id)])
-      indexCanvases(id, messages)
+      indexThread(id, messages)
       return {
         thread: summarize({ ...session, last_active: messages.at(-1)?.timestamp ?? session.started_at }),
         messages: messages.filter(m => m.role !== "session_meta" && m.role !== "system"),
@@ -189,6 +222,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       // An idea outlives its thread, or Hermes could raise it again.
       db.prepare("UPDATE inbox SET session_id = '' WHERE session_id = ? AND kind = 'idea'").run(id)
       for (const table of ["threads", "runs", "inbox", "canvases"]) db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(id)
+      search.forget(id)
       bus.emit({ type: "threads" })
       bus.emit({ type: "inbox" })
     },

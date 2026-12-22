@@ -24,6 +24,14 @@ export interface Thread {
   parentId: string | null
 }
 
+export interface SearchHit {
+  id: string
+  title: string
+  personaId: string
+  /** Raw transcript text. Never render it as HTML. */
+  snippet: string
+}
+
 export interface Prompt {
   kind: "approval" | "clarify"
   prompt_id: string
@@ -138,6 +146,8 @@ export const api = {
   models: () => request<Models>("GET", "/models"),
   canvases: async () => (await request<{ canvases: CanvasRef[] }>("GET", "/canvases")).canvases,
   threads: async () => (await request<{ threads: Thread[] }>("GET", "/threads")).threads,
+  search: async (query: string, signal?: AbortSignal) =>
+    (await request<{ hits: SearchHit[] }>("GET", `/search?q=${encodeURIComponent(query)}`, undefined, signal)).hits,
   thread: (id: string) => request<ThreadDetail>("GET", t(id)),
   createThread: async (personaId: string) => (await request<{ thread: Thread }>("POST", "/threads", { personaId })).thread,
   forkThread: async (id: string) => (await request<{ thread: Thread }>("POST", `${t(id)}/fork`)).thread,

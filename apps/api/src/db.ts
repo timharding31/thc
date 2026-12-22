@@ -1,6 +1,10 @@
 import { DatabaseSync } from "node:sqlite"
 
-/** Holds only what the Hermes transcript does not: persona tags, run ids, inbox state and push subscriptions. */
+/**
+ * Holds what the Hermes transcript does not: persona tags, run ids, inbox state and push subscriptions.
+ * It also holds two copies made from transcripts: the canvas list and the text that search reads.
+ * Both can be rebuilt from Hermes, and deleting a thread deletes them.
+ */
 export type Db = DatabaseSync
 
 export function openDb(path: string): Db {
@@ -43,6 +47,9 @@ export function openDb(path: string): Db {
       updated_at REAL NOT NULL,
       PRIMARY KEY (session_id, canvas_id)
     );
+    -- One row per user or assistant message, without action lines or tool output.
+    CREATE VIRTUAL TABLE IF NOT EXISTS message_text USING fts5(text, session_id UNINDEXED, message_id UNINDEXED);
+    CREATE TABLE IF NOT EXISTS search_state (session_id TEXT PRIMARY KEY, last_message_id INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS push_subscriptions (
       endpoint TEXT PRIMARY KEY,
       subscription TEXT NOT NULL,

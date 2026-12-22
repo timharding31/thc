@@ -95,10 +95,10 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       await threads.activeRun(session.id)
       threads.changed(session.id)
     }
+    const messages = await hermes.messages(session.id)
+    if (platform === "api_server") threads.indexThread(session.id, messages)
     if (p.extra.interrupted === true) return
     const failed = p.extra.failed === true || p.extra.completed === false
-    const messages = await hermes.messages(session.id)
-    if (platform === "api_server") threads.indexCanvases(session.id, messages)
     const last = messages.findLast(m => m.role === "assistant" && m.content?.trim())
     if (platform === "cron" && !failed && isSilent(last?.content ?? "")) return
     const summary = failed ? "The run stopped before it finished" : plainText(last?.content ?? "Finished").slice(0, 240)
