@@ -8,7 +8,7 @@
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json && tsc -p smoke/tsconfig.json",
     "test": "vitest run",
-    "smoke": "vite build && sh -c 'vitest run --config vitest.smoke.config.ts ${1:+smoke/$1.smoke.ts}' smoke"
+    "smoke": "vite build --outDir smoke/dist && sh -c 'vitest run --config vitest.smoke.config.ts ${1:+smoke/$1.smoke.ts}' smoke"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.2.0",
