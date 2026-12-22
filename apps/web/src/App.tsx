@@ -43,9 +43,10 @@ function Main() {
       e.preventDefault()
       setSearching(s => !s)
     }
-    // A tapped notification asks the open window to move.
-    const onMessage = (e: MessageEvent<{ type: string; url: string }>) => {
+    // A tapped notification asks the open window to move. A new one asks what the user is looking at.
+    const onMessage = (e: MessageEvent<{ type: "navigate"; url: string } | { type: "path" }>) => {
       if (e.data.type === "navigate") void navigate(e.data.url)
+      else e.ports[0].postMessage(location.pathname)
     }
     window.addEventListener("keydown", onKey)
     navigator.serviceWorker?.addEventListener("message", onMessage)

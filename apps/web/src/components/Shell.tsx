@@ -1,8 +1,10 @@
 import { Pressable } from "@thc/ui"
 import { Brain, CalendarClock, Home, Inbox, Pin, Search, Settings, type LucideIcon } from "lucide-react"
+import { useEffect } from "react"
 import { NavLink, Outlet, useMatch } from "react-router"
 import type { Thread } from "../lib/api"
 import { useInbox, usePrefetchThread, useThreads } from "../lib/hooks"
+import { closeNotifications } from "../lib/push"
 import { Avatar } from "./Bits"
 
 const NAV: { to: string; label: string; icon: LucideIcon }[] = [
@@ -95,6 +97,14 @@ function Tabs() {
 
 export function Shell({ onSearch }: { onSearch: () => void }) {
   const inThread = useMatch("/t/:id")
+  const { data: items } = useInbox()
+
+  // An answered prompt or a finished inbox entry needs no notification, on whichever page or device it was handled.
+  useEffect(() => {
+    const done = new Set(items?.filter(i => i.resolvedAt).map(i => i.id))
+    if (done.size) void closeNotifications(n => n.itemId !== undefined && done.has(n.itemId)).catch(err => console.warn("close notifications failed", err))
+  }, [items])
+
   return (
     <div className="flex h-dvh">
       <Sidebar onSearch={onSearch} />

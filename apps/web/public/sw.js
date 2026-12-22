@@ -48,23 +48,39 @@ self.addEventListener("fetch", event => {
   }
 })
 
-self.addEventListener("push", event => {
-  const note = event.data.json()
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(windows => {
-      // Already looking at it.
-      if (windows.some(w => w.focused && new URL(w.url).pathname === note.url)) return
-      return self.registration.showNotification(note.title, {
-        body: note.body,
-        tag: note.tag,
-        renotify: true,
-        icon: "/icons/icon-192.png",
-        badge: "/icons/badge-96.png",
-        data: { url: note.url },
-      })
-    }),
-  )
-})
+// `client.url` is the address the page first loaded, and in-app navigation does not change it. So ask the page.
+function currentPath(client) {
+  return new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = e => resolve(e.data)
+    client.postMessage({ type: "path" }, [port2])
+    // A page that is still loading may never answer. The notification is then shown.
+    setTimeout(resolve, 1000)
+  })
+}
+
+async function lookingAt(path) {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
+  const paths = await Promise.all(windows.filter(w => w.focused).map(currentPath))
+  return paths.includes(path)
+}
+
+async function notify(note) {
+  if (await lookingAt(note.url)) return
+  await self.registration.showNotification(note.title, {
+    body: note.body,
+    tag: note.tag,
+    renotify: true,
+    icon: "/icons/icon-192.png",
+    badge: "/icons/badge-96.png",
+    data: { url: note.url, itemId: note.itemId },
+  })
+  // The page cannot find a notification whose icons are still loading, so check again for a page that opened meanwhile.
+  if (!(await lookingAt(note.url))) return
+  for (const shown of await self.registration.getNotifications({ tag: note.tag })) shown.close()
+}
+
+self.addEventListener("push", event => event.waitUntil(notify(event.data.json())))
 
 self.addEventListener("notificationclick", event => {
   event.notification.close()

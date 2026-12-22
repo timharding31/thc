@@ -79,6 +79,7 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       body: summary.slice(0, 200),
       url: session.source === "api_server" ? `/t/${session.id}` : "/inbox",
       tag: session.id,
+      itemId: promptId,
     })
   }
 
@@ -107,7 +108,13 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       insert.run(p.delivery_id, "worth_seeing", failed ? "failed" : "finished", session.id, session.source, titleOf(session), summary, null, now())
       bus.emit({ type: "inbox" })
     }
-    await push.send({ title: titleOf(session), body: summary, url: platform === "cron" ? "/inbox" : `/t/${session.id}`, tag: session.id })
+    await push.send({
+      title: titleOf(session),
+      body: summary,
+      url: platform === "cron" ? "/inbox" : `/t/${session.id}`,
+      tag: session.id,
+      itemId: p.delivery_id,
+    })
   }
 
   // One at a time, so a prompt's "settled" event never overtakes its "opened" event.

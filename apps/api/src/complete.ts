@@ -35,7 +35,8 @@ export function cleanCompletion(draft: string, raw: string): string {
     if (lastWord && lastWord.length >= 2 && out.trimStart().toLowerCase().startsWith(lastWord.toLowerCase())) {
       const trimmed = out.trimStart()
       const after = trimmed.slice(lastWord.length)
-      if (!after || /^[\s.,!?;:)'"-]/.test(after)) out = after
+      // With no space before it, the word can only be an echo, even a partial one ("ch" + "check").
+      if (trimmed === out || !after || /^[\s.,!?;:)'"-]/.test(after)) out = after
     }
   }
 
@@ -59,7 +60,8 @@ export function parseSuggestions(raw: string): string[] {
   if (!Array.isArray(parsed)) return []
   const seen = new Set<string>()
   const out: string[] = []
-  for (const item of parsed) {
+  // Gemini Flash-Lite often wraps the list twice: [["a", "b"]].
+  for (const item of parsed.flat()) {
     if (typeof item !== "string") continue
     const text = item.replace(/\s+/g, " ").trim()
     if (text.length < 2 || text.length > 80) continue
@@ -121,10 +123,15 @@ export function createCompleter(config: CompleteConfig | null): Completer {
           ...(opts.stop ? { stop: opts.stop } : {}),
         }),
       })
-      if (!res.ok) return ""
+      if (!res.ok) {
+        console.warn("complete failed", res.status, (await res.text()).slice(0, 300))
+        return ""
+      }
       const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string | null } }[] } | null
       return data?.choices?.[0]?.message?.content ?? ""
-    } catch {
+    } catch (err) {
+      // The browser aborts on every keystroke. Only a timeout or a network error is worth a log line.
+      if (!signal?.aborted) console.warn("complete failed", (err as Error).message)
       return ""
     }
   }

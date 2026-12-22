@@ -35,3 +35,10 @@ export async function disablePush(): Promise<PushState> {
   }
   return "off"
 }
+
+/** Closes this device's notifications that match. `sw.js` sets their data. */
+export async function closeNotifications(match: (data: { url: string; itemId?: string }) => boolean) {
+  if (!pushSupported()) return
+  const registration = await navigator.serviceWorker.getRegistration()
+  for (const shown of (await registration?.getNotifications()) ?? []) if (match(shown.data)) shown.close()
+}

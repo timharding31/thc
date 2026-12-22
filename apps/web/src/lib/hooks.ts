@@ -44,6 +44,23 @@ export function useAppEvents() {
   }, [client])
 }
 
+/** Runs `fn` while the user can see the page: now, and each time they come back to it. */
+export function useWhenVisible(fn: () => void) {
+  useEffect(() => {
+    const run = () => {
+      if (!document.hidden) fn()
+    }
+    run()
+    document.addEventListener("visibilitychange", run)
+    // A visible window in the background still gets notifications, and only focus says that the user is back.
+    window.addEventListener("focus", run)
+    return () => {
+      document.removeEventListener("visibilitychange", run)
+      window.removeEventListener("focus", run)
+    }
+  }, [fn])
+}
+
 type LiveAction = { reset: string } | { event: RunEvent }
 
 /** Follows a run. Hermes replays it from the start, so opening a thread mid-run shows all of it. */

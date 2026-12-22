@@ -8,6 +8,8 @@ export interface Notification {
   url: string
   /** A later notification with the same tag replaces this one. */
   tag: string
+  /** The inbox row, if there is one. The app closes the notification when that row is resolved. */
+  itemId?: string
 }
 
 export type Push = ReturnType<typeof createPush>

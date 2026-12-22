@@ -168,7 +168,7 @@ describe("webhooks", () => {
     await call("POST", `/api/threads/${thread.id}/messages`, { text: "go", clientId: "client-0003" })
     runs.get("run_1")!.pending_controls = [{ kind: "approval", prompt_id: "p1", execution_generation: 2, choices: ["once", "deny"] }]
     await hook("on_session_prompt", thread.id, opened)
-    expect(sent).toMatchObject([{ title: "Approve a command?", body: "rm x", url: `/t/${thread.id}` }])
+    expect(sent).toMatchObject([{ title: "Approve a command?", body: "rm x", url: `/t/${thread.id}`, itemId: "p1" }])
     expect(await inbox()).toMatchObject([{ id: "p1", kind: "approval", resolvedAt: null, runId: "run_1" }])
     await hook("on_session_prompt_settled", thread.id, { prompt_id: "p1" })
     expect((await inbox())[0].resolvedAt).not.toBeNull()
@@ -190,7 +190,7 @@ describe("webhooks", () => {
     await hook("on_session_end", "c1", { platform: "cron", completed: true })
     await hook("on_session_end", "c2", { platform: "cron", completed: true })
     expect(sent.map(n => n.body)).toEqual(["All done"])
-    expect(await inbox()).toMatchObject([{ kind: "finished" }])
+    expect(await inbox()).toMatchObject([{ kind: "finished", id: sent[0].itemId }])
   })
   it("drops cron replies marked silent, but not reports that mention the marker", async () => {
     sessions.set("c", session("c", { source: "cron" }))
@@ -337,6 +337,8 @@ describe("complete and suggestions", () => {
     expect(cleanCompletion("Can you check ", '"  the logs?"')).toBe("the logs?")
     expect(cleanCompletion("Can you check", "Can you check the logs?")).toBe(" the logs?")
     expect(cleanCompletion("Check the", "the logs please")).toBe(" logs please")
+    expect(cleanCompletion("Can you ch", "check the logs?")).toBe("eck the logs?")
+    expect(cleanCompletion("Not on", " only that")).toBe(" only that")
     expect(cleanCompletion("Hello", "   ")).toBe("")
 
     expect(parseSuggestions('```json\n["Show the diff", "Run tests", "Show the diff", "Open a PR", "Fourth"]\n```')).toEqual([
@@ -344,6 +346,7 @@ describe("complete and suggestions", () => {
       "Run tests",
       "Open a PR",
     ])
+    expect(parseSuggestions('[["Run tests", "Open a PR"]]')).toEqual(["Run tests", "Open a PR"])
     expect(parseSuggestions("not json")).toEqual([])
   })
 
@@ -352,6 +355,25 @@ describe("complete and suggestions", () => {
     expect(boot.complete).toBe(false)
     expect(await (await call("POST", "/api/complete", { text: "Can you" })).json()).toEqual({ completion: "" })
     expect(await (await call("GET", "/api/threads/s1/suggestions")).json()).toEqual({ suggestions: [] })
+  })
+
+  it("logs why the model call failed, but not when the caller gave up", async () => {
+    const warn = vi.spyOn(console, "warn")
+    const upstream = createServer((_, res) => {
+      res.statusCode = 404
+      res.end("no such model")
+    })
+    await once(upstream.listen(0, "127.0.0.1"), "listening")
+    try {
+      const completer = createCompleter({ url: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`, key: "", model: "gone" })
+      expect(await completer.complete({ text: "Can you", context: [] }, AbortSignal.abort())).toBe("")
+      expect(warn).not.toHaveBeenCalled()
+      expect(await completer.complete({ text: "Can you", context: [] })).toBe("")
+      expect(warn).toHaveBeenCalledWith("complete failed", 404, "no such model")
+    } finally {
+      upstream.close()
+      warn.mockRestore()
+    }
   })
 
   it("calls the configured model for completions and caches thread suggestions per latest message", async () => {
