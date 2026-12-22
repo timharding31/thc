@@ -36,7 +36,7 @@ export function InboxCard({ item, compact = false }: { item: InboxItem; compact?
         ) : live && item.prompt ? (
           <ClarifyCard bare key={item.id} runId={item.runId!} prompt={item.prompt} questions={[]} />
         ) : (
-          <p className={`text-sm break-words text-dim ${item.kind === "approval" ? "font-mono text-[13px]" : ""}`}>{item.summary}</p>
+          <p className={`text-sm break-words text-dim ${item.kind === "approval" ? "font-mono text-compact" : ""}`}>{item.summary}</p>
         )}
       </div>
       {item.idea && !item.resolvedAt && <IdeaDetail item={item} idea={item.idea} />}

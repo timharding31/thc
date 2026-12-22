@@ -30,7 +30,7 @@ export function CanvasPane({
   const canvas = mine.reduce(applyEdit, saved)
   return (
     <section aria-label="Canvas" className="flex h-full min-h-0 flex-col bg-subtle">
-      <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-4 pt-[env(safe-area-inset-top)] lg:pt-0">
+      <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-4 pt-safe lg:pt-0">
         {canvases.length > 1 ? (
           <Select aria-label="Canvas" value={saved.id} onChange={e => onSelect(e.target.value)} className="min-w-0 flex-1 font-semibold">
             {canvases.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
@@ -46,7 +46,7 @@ export function CanvasPane({
         )}
         <Button size="icon" variant="ghost" aria-label="Close canvas" onClick={onClose}><X className="size-4.5" /></Button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe-4">
         {canvas.kind === "table" ? (
           <Table canvas={canvas} edits={mine} onEdit={onEdit} readOnly={readOnly} />
         ) : (
@@ -87,15 +87,16 @@ function Table({ canvas, edits, onEdit, readOnly }: { canvas: Extract<Canvas, { 
               ))}
             </div>
             {!readOnly && (
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={`Remove ${row.cells[first.key] ?? "row"}`}
-                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                onClick={() => onEdit({ canvas: canvas.id, removeRow: row.id })}
-              >
-                <Trash2 className="size-4" />
-              </Button>
+              <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={`Remove ${row.cells[first.key] ?? "row"}`}
+                  onClick={() => onEdit({ canvas: canvas.id, removeRow: row.id })}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
             )}
           </li>
         ))}
@@ -137,6 +138,8 @@ function CellField({ row, column, lead, readOnly, changed, onChange }: { row: Ca
   return (
     <div className="flex items-start gap-1">
       <Textarea
+        variant="inline"
+        tone={changed ? "warning" : "default"}
         rows={1}
         aria-label={column.label}
         value={draft}
@@ -151,7 +154,7 @@ function CellField({ row, column, lead, readOnly, changed, onChange }: { row: Ca
             e.currentTarget.blur()
           } else if (e.key === "Escape") setDraft(shown)
         }}
-        className={`-ml-2 field-sizing-content min-h-0 rounded-[7px] border-transparent! bg-transparent! px-2! py-1! hover:bg-wash! focus-visible:bg-bg! ${lead ? "font-semibold" : ""} ${changed ? "text-warning!" : ""}`}
+        className={`-ml-2 ${lead ? "font-semibold" : ""}`}
       />
       {!readOnly && options.length > 0 && (
         <Menu trigger={<Button size="icon" variant="ghost" aria-label={`Swap ${column.label}`}><ArrowLeftRight className="size-4" /></Button>}>
@@ -167,7 +170,7 @@ function Document({ canvas, onEdit, readOnly }: { canvas: Extract<Canvas, { kind
   if (draft !== null) {
     return (
       <div className="flex h-full flex-col gap-2">
-        <Textarea autoFocus aria-label={canvas.title} value={draft} onChange={e => setDraft(e.target.value)} className="min-h-72 flex-1 font-mono text-[13px] leading-5" />
+        <Textarea autoFocus aria-label={canvas.title} value={draft} onChange={e => setDraft(e.target.value)} className="min-h-72 flex-1 font-mono text-compact leading-5" />
         <div className="flex justify-end gap-2">
           <Button onClick={() => setDraft(null)}>Cancel</Button>
           <Button

@@ -7,13 +7,13 @@ export function Avatar({ personaId, className = "size-8" }: { personaId: string 
 }
 
 export function SectionTitle({ children }: { children: ReactNode }) {
-  return <h2 className="mb-2 text-[13px] font-semibold text-dim">{children}</h2>
+  return <h2 className="mb-2 text-compact font-semibold text-dim">{children}</h2>
 }
 
 export function Page({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-4 pt-[env(safe-area-inset-top)]">
+      <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-4 pt-safe">
         <h1 className="min-w-0 flex-1 truncate text-base font-bold text-strong">{title}</h1>
         {actions}
       </header>

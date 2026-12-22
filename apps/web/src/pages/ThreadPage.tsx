@@ -192,21 +192,23 @@ export function ThreadPage({ id }: { id: string }) {
             </main>
           </div>
           {away && (
-            <Button size="icon" aria-label="Jump to latest" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-float" onClick={toEnd}>
-              <ArrowDown className="size-4" />
-            </Button>
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-float">
+              <Button size="icon" shape="pill" aria-label="Jump to latest" onClick={toEnd}>
+                <ArrowDown className="size-4" />
+              </Button>
+            </div>
           )}
         </div>
         {readOnly ? (
-          <p className="border-t border-line px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-sm text-dim">Reply in Signal</p>
+          <p className="border-t border-line px-4 pt-3 pb-safe-3 text-center text-sm text-dim">Reply in Signal</p>
         ) : (
-          <div className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-2 pb-safe-3">
             {edits.length > 0 && (
               <ul aria-label="Unsent canvas edits" className="mb-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
                 {edits.map((e, i) => (
-                  <li key={i} className="flex max-w-full items-center rounded-full bg-warning-bg pl-3 text-[13px] text-warning">
+                  <li key={i} className="flex max-w-full items-center rounded-full bg-warning-bg pl-3 text-compact text-warning">
                     <span className="truncate">{describeEdit(e, state.canvases[e.canvas])}</span>
-                    <Button size="icon" variant="ghost" aria-label="Undo edit" className="size-7! rounded-full" onClick={() => setEdits(edits.toSpliced(i, 1))}>
+                    <Button size="icon" shape="pill" variant="ghost" aria-label="Undo edit" className="size-7!" onClick={() => setEdits(edits.toSpliced(i, 1))}>
                       <X className="size-3.5" />
                     </Button>
                   </li>
@@ -226,7 +228,7 @@ export function ThreadPage({ id }: { id: string }) {
         )}
       </div>
       {canvasId && (
-        <div className="fixed inset-0 z-30 lg:static lg:z-auto lg:w-[26rem] lg:shrink-0 lg:border-l lg:border-line xl:w-[32rem]">
+        <div className="fixed inset-0 z-30 lg:static lg:z-auto lg:w-104 lg:shrink-0 lg:border-l lg:border-line xl:w-128">
           <CanvasPane
             canvases={canvases}
             activeId={canvasId}

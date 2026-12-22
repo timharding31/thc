@@ -36,7 +36,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-[env(safe-area-inset-top)]">
+      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-safe">
         <div className="mx-auto grid max-w-2xl gap-6 px-4 py-5 [&>*]:min-w-0">
           <ErrorNote error={boot.error ?? (boot.data && !boot.data.hermesReachable ? "Hermes is not responding" : null)} />
           {needs.length > 0 && (
@@ -48,7 +48,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
           )}
           <section>
             <SectionTitle>Agents</SectionTitle>
-            <div className="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2.5">
+            <div className="grid grid-cols-3 gap-2.5">
               {boot.data?.personas.map(p => {
                 const on = p.id === persona?.id
                 return (
@@ -70,7 +70,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
             {persona && persona.starters.length > 0 && (
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {persona.starters.map(s => (
-                  <Pressable key={s} disabled={starting} onClick={() => send(s)} className="rounded-full border border-line-strong px-3 py-1.5 text-[13px] font-medium text-strong hover:bg-wash pointer-coarse:py-2">
+                  <Pressable key={s} disabled={starting} onClick={() => send(s)} className="rounded-full border border-line-strong px-3 py-1.5 text-compact font-medium text-strong hover:bg-wash pointer-coarse:py-2">
                     {s}
                   </Pressable>
                 ))}

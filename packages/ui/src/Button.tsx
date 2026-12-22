@@ -2,6 +2,7 @@ import type { ButtonHTMLAttributes, Ref } from "react"
 
 type Variant = "primary" | "outline" | "ghost" | "danger"
 type Size = "sm" | "md" | "icon"
+type Shape = "default" | "pill"
 
 const VARIANTS: Record<Variant, string> = {
   primary: "bg-brand text-on-brand hover:bg-brand-hover",
@@ -17,17 +18,23 @@ const SIZES: Record<Size, string> = {
   icon: "size-8 rounded-[9px] pointer-coarse:size-10",
 }
 
+const SHAPES: Record<Shape, string> = {
+  default: "",
+  pill: "rounded-full",
+}
+
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant
   size?: Size
+  shape?: Shape
   ref?: Ref<HTMLButtonElement>
 }
 
-export function Button({ variant = "outline", size = "md", className = "", ...props }: ButtonProps) {
+export function Button({ variant = "outline", size = "md", shape = "default", className = "", ...props }: ButtonProps) {
   return (
     <button
       type="button"
-      className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 font-semibold whitespace-nowrap transition-[scale,background-color,color] duration-120 ease-snappy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 ${VARIANTS[variant]} ${SIZES[size]} ${className}`}
+      className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 font-semibold whitespace-nowrap transition-[scale,background-color,color] duration-120 ease-snappy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 ${VARIANTS[variant]} ${SIZES[size]} ${SHAPES[shape]} ${className}`}
       {...props}
     />
   )
