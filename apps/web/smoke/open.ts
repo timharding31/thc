@@ -92,12 +92,12 @@ async function listen(server: ServerType): Promise<string> {
 }
 
 /** Starts the built app against a made-up Hermes and opens an empty Chrome page. Everything closes when the test ends. */
-export async function openSmoke({ uploadDir = "" } = {}) {
+export async function openSmoke({ uploadDir = "", mediaRoots = uploadDir ? [uploadDir] : [] }: { uploadDir?: string; mediaRoots?: string[] } = {}) {
   const hermes: HermesData = { sessions: new Map(), messages: new Map(), runs: new Map(), answers: [], refuseAnswers: false, inputs: [] }
   const hermesUrl = await listen(serve({ fetch: hermesRoutes(hermes).fetch, port: 0, hostname: "127.0.0.1" }))
   const config: Config = {
     port: 0, host: "127.0.0.1", hermesUrl, hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [], devNoAuth: true,
-    dbPath: ":memory:", memoryDir: "", mediaRoots: [], uploadDir, webDist: fileURLToPath(new URL("./dist", import.meta.url)),
+    dbPath: ":memory:", memoryDir: "", mediaRoots, uploadDir, webDist: fileURLToPath(new URL("./dist", import.meta.url)),
     pushContact: "https://example.com", complete: null,
   }
   const db = openDb(config.dbPath)

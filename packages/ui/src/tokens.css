@@ -186,6 +186,10 @@
   --color-purple: var(--purple);
   --color-purple-bg: var(--purple-bg);
   --color-scrim: rgb(0 0 0 / 0.5);
+  --color-lightbox: rgb(0 0 0 / 0.92);
+  --color-lightbox-fg: #ffffff;
+  --color-lightbox-control: rgb(255 255 255 / 0.12);
+  --color-lightbox-control-hover: rgb(255 255 255 / 0.24);
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);
   --radius-lg: var(--r-lg);
