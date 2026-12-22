@@ -26,7 +26,7 @@ function Results({ onDone }: { onDone: () => void }) {
     void navigate(`/t/${id}`)
   }
   return (
-    <div className="min-h-[50dvh]">
+    <div className="min-h-sheet">
       <Input
         autoFocus
         type="search"

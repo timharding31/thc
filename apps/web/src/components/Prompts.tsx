@@ -17,7 +17,7 @@ export function ApprovalCard({ runId, prompt, bare = false }: { runId: string; p
     <div className={frame(bare)}>
       <div className="font-semibold text-strong">Allow this command?</div>
       {prompt.description && <p className="mt-0.5 text-sm text-dim first-letter:uppercase">{prompt.description}</p>}
-      <pre className="mt-2.5 max-h-48 overflow-auto rounded-md bg-bg px-3 py-2.5 font-mono text-[13px] break-all whitespace-pre-wrap text-strong">{prompt.command}</pre>
+      <pre className="mt-2.5 max-h-48 overflow-auto rounded-md bg-bg px-3 py-2.5 font-mono text-compact break-all whitespace-pre-wrap text-strong">{prompt.command}</pre>
       <div className="mt-3 flex flex-wrap gap-2">
         {prompt.choices
           .filter(c => c !== "deny")
@@ -99,12 +99,12 @@ export function ClarifyCard({ runId, prompt, questions, bare = false }: { runId:
         {all.map((q, i) => {
           const filled = answers[q.question]
           return (
-            <div key={q.question} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[15px] text-fg">
+            <div key={q.question} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-reading text-fg">
               <span>{q.question}</span>
               <Pressable
                 disabled={sent || i < from}
                 onClick={() => setOpen(q.question)}
-                className={`rounded-[8px] border-b-2 px-2.5 py-1 font-semibold pointer-coarse:py-2 ${filled === undefined && i >= from ? "border-need bg-need-bg text-need" : "border-brand bg-wash text-brand-text"}`}
+                className={`rounded-md border-b-2 px-2.5 py-1 font-semibold pointer-coarse:py-2 ${filled === undefined && i >= from ? "border-need bg-need-bg text-need" : "border-brand bg-wash text-brand-text"}`}
               >
                 {i < from && filled === undefined ? "Answered" : filled === SKIP ? "Skipped" : (filled ?? "Choose")}
               </Pressable>
@@ -149,7 +149,7 @@ function Picker({ question, initial, onPick }: { question: Question; initial: st
             key={choice}
             aria-pressed={on}
             onClick={() => (question.multi ? setPicked(p => (on ? p.filter(x => x !== choice) : [...p, choice])) : onPick(choice))}
-            className={`flex min-h-12 items-center justify-between rounded-md border px-4 py-2 text-[15px] font-medium text-strong ${on ? "border-brand bg-wash-strong" : "border-line-strong bg-card hover:bg-wash"}`}
+            className={`flex min-h-12 items-center justify-between rounded-md border px-4 py-2 text-reading font-medium text-strong ${on ? "border-brand bg-wash-strong" : "border-line-strong bg-card hover:bg-wash"}`}
           >
             {choice}
             {on && <Check className="size-4 text-brand-text" />}

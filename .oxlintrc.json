@@ -7,6 +7,20 @@
     "react",
     "jsx-a11y"
   ],
+  "jsPlugins": [
+    "@shadcn/lint"
+  ],
+  "settings": {
+    "shadcn": {
+      "componentImports": [
+        "^@thc/ui(/|$)"
+      ],
+      "themeImports": [
+        "^@thc/ui/"
+      ],
+      "note": "Tokens live in packages/ui/src/tokens.css (@hh/brand light pairings + Tokyo Night dark)."
+    }
+  },
   "categories": {
     "correctness": "error"
   },
@@ -14,9 +28,63 @@
     "jsx-a11y/no-autofocus": "off",
     "jsx-a11y/prefer-tag-over-role": "off",
     "react/exhaustive-deps": "error",
-    "react/rules-of-hooks": "error"
+    "react/rules-of-hooks": "error",
+    "shadcn/no-restyle": [
+      "error",
+      {
+        "allow": [
+          "layout"
+        ],
+        "contracts": [
+          {
+            "pattern": "^Pressable$",
+            "allow": [
+              "layout",
+              "color",
+              "typography",
+              "spacing",
+              "shape",
+              "effects",
+              "motion"
+            ]
+          },
+          {
+            "pattern": "^(Select|Textarea)$",
+            "allow": [
+              "layout",
+              "typography"
+            ]
+          }
+        ]
+      }
+    ],
+    "shadcn/no-raw-colors": [
+      "error",
+      {
+        "message": "Use a theme token from packages/ui/src/tokens.css instead of \"{{className}}\". {{suggestions}}"
+      }
+    ],
+    "shadcn/no-unknown-classes": "error",
+    "shadcn/no-arbitrary-values": "error"
   },
   "overrides": [
+    {
+      "files": [
+        "packages/ui/src/**"
+      ],
+      "rules": {
+        "shadcn/no-restyle": "off",
+        "shadcn/no-arbitrary-values": "off",
+        "shadcn/no-unknown-classes": [
+          "error",
+          {
+            "allow": [
+              "ease-snappy"
+            ]
+          }
+        ]
+      }
+    },
     {
       "files": [
         "apps/web/**/*.tsx",

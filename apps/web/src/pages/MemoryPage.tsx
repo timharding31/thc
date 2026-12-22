@@ -22,7 +22,7 @@ export function MemoryPage() {
             role="tab"
             aria-selected={t.id === target}
             onClick={() => setTarget(t.id)}
-            className={`flex-1 rounded-[9px] py-1.5 text-center text-sm font-semibold pointer-coarse:py-2.5 ${t.id === target ? "bg-raised text-strong" : "text-dim"}`}
+            className={`flex-1 rounded-md py-1.5 text-center text-sm font-semibold pointer-coarse:py-2.5 ${t.id === target ? "bg-raised text-strong" : "text-dim"}`}
           >
             {t.label}
           </Pressable>

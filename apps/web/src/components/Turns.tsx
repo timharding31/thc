@@ -22,9 +22,9 @@ const isEdit = (a: UserAction): a is CanvasEdit => "canvas" in a
 export function UserBubble({ text, actions, state, waiting = false }: { text: string; actions: UserAction[]; state: TranscriptState; waiting?: boolean }) {
   const edits = actions.filter(isEdit)
   return (
-    <div className={`ml-auto w-fit max-w-[85%] rounded-[18px] rounded-br-[5px] border border-line bg-raised px-4 py-2.5 text-[15px] leading-6 text-strong ${waiting ? "opacity-65" : ""}`}>
+    <div className={`ml-auto w-fit max-w-5/6 rounded-xl rounded-br-sm border border-line bg-raised px-4 py-2.5 text-reading leading-6 text-strong ${waiting ? "opacity-65" : ""}`}>
       {edits.length > 0 && (
-        <ul className={`text-[13px] text-dim ${text.trim() ? "mb-1.5 border-b border-line pb-1.5" : ""}`}>
+        <ul className={`text-compact text-dim ${text.trim() ? "mb-1.5 border-b border-line pb-1.5" : ""}`}>
           {edits.map((e, i) => <li key={i} className="break-words">{describeEdit(e, state.canvases[e.canvas])}</li>)}
         </ul>
       )}

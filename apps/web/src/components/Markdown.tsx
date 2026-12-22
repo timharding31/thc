@@ -10,22 +10,23 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="group relative">
-      <pre ref={ref} className="overflow-x-auto rounded-md border border-line bg-subtle p-3.5 font-mono text-[13px] leading-5 text-fg">
+      <pre ref={ref} className="overflow-x-auto rounded-md border border-line bg-subtle p-3.5 font-mono text-compact leading-5 text-fg">
         {children}
       </pre>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Copy code"
-        className="absolute top-1 right-1 bg-subtle opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-        onClick={async () => {
-          await navigator.clipboard.writeText(ref.current?.innerText ?? "")
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1500)
-        }}
-      >
-        {copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
-      </Button>
+      <div className="absolute top-1 right-1 rounded-md bg-subtle opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Copy code"
+          onClick={async () => {
+            await navigator.clipboard.writeText(ref.current?.innerText ?? "")
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+        >
+          {copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
+        </Button>
+      </div>
     </div>
   )
 }
@@ -55,7 +56,7 @@ const COMPONENTS: Components = {
     className || String(children).includes("\n") ? (
       <code>{children}</code>
     ) : (
-      <code className="rounded-[5px] bg-wash px-1.5 py-0.5 font-mono text-[0.88em] break-words text-strong">{children}</code>
+      <code className="rounded-sm bg-wash px-1.5 py-0.5 font-mono text-code break-words text-strong">{children}</code>
     ),
   table: ({ children }) => (
     <div className="overflow-x-auto rounded-md border border-line">
@@ -74,7 +75,7 @@ function Media({ path }: { path: string }) {
   if (/\.(png|jpe?g|webp|gif)$/i.test(path)) {
     return (
       <a href={url} target="_blank" rel="noreferrer" className="block w-fit">
-        <img src={url} alt={name} loading="lazy" onError={() => setMissing(true)} className="max-h-[60dvh] rounded-lg border border-line" />
+        <img src={url} alt={name} loading="lazy" onError={() => setMissing(true)} className="max-h-media rounded-lg border border-line" />
       </a>
     )
   }
@@ -88,7 +89,7 @@ function Media({ path }: { path: string }) {
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
-    <div className="space-y-3 text-[15px] leading-6.5 break-words">
+    <div className="space-y-3 text-reading leading-6.5 break-words">
       {splitMedia(text).map((part, i) =>
         part.kind === "media" ? (
           <Media key={i} path={part.path} />

@@ -29,7 +29,7 @@ export function Composer({
   const ready = !disabled && (Boolean(value.trim()) || canSendEmpty)
   return (
     <form
-      className="flex items-end gap-2 rounded-[22px] border border-line-strong bg-card py-1.5 pr-1.5 pl-4 shadow-card focus-within:border-focus"
+      className="flex items-end gap-2 rounded-3xl border border-line-strong bg-card py-1.5 pr-1.5 pl-4 shadow-card focus-within:border-focus"
       onSubmit={e => {
         e.preventDefault()
         if (ready) onSend()
@@ -41,7 +41,7 @@ export function Composer({
         aria-label={placeholder}
         placeholder={placeholder}
         enterKeyHint={touch ? "enter" : "send"}
-        className="self-center py-1"
+        className="self-center"
         onChange={e => onChange(e.target.value)}
         onKeyDown={e => {
           if (e.key !== "Enter" || e.shiftKey || touch || e.nativeEvent.isComposing) return
@@ -51,12 +51,12 @@ export function Composer({
       />
       {aside}
       {onStop && (
-        <Button size="icon" aria-label="Stop" className="rounded-full" onClick={onStop}>
+        <Button size="icon" shape="pill" aria-label="Stop" onClick={onStop}>
           <Square className="size-3 fill-current" />
         </Button>
       )}
       {(!onStop || ready) && (
-        <Button type="submit" size="icon" variant="primary" aria-label={onStop ? "Steer" : "Send"} className="rounded-full" disabled={!ready}>
+        <Button type="submit" size="icon" shape="pill" variant="primary" aria-label={onStop ? "Steer" : "Send"} disabled={!ready}>
           <ArrowUp className="size-4.5" />
         </Button>
       )}

@@ -36,11 +36,11 @@ export function ThreadHeader({ thread, onCanvas, onError }: { thread: Thread; on
   })
   const mine = thread.source === "app"
   return (
-    <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-2 pt-[env(safe-area-inset-top)] md:px-4">
+    <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-2 pt-safe md:px-4">
       <Button size="icon" variant="ghost" aria-label="Home" className="md:hidden" onClick={() => void navigate("/")}><ChevronLeft className="size-5" /></Button>
       <Avatar personaId={thread.personaId} />
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-[15px] leading-5 font-bold text-strong">{thread.title}</h1>
+        <h1 className="truncate text-reading leading-5 font-bold text-strong">{thread.title}</h1>
         {mine ? (
           <Pressable onClick={() => setDialog("model")} className="block max-w-full truncate rounded-sm font-mono text-xs leading-4 text-dim hover:text-strong pointer-coarse:py-1">
             {thread.model ?? "Model"}
@@ -100,20 +100,20 @@ function ModelPicker({ thread, onDone }: { thread: Thread; onDone: () => void })
   const pick = useMutation({ mutationFn: (m: { provider: string; model: string }) => api.setModel(thread.id, m.provider, m.model), onSuccess: onDone })
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   return (
-    <div className="min-h-[50dvh] sm:min-h-96">
+    <div className="min-h-sheet sm:min-h-96">
       <Input type="search" aria-label="Search models" placeholder="Search" value={query} onChange={e => setQuery(e.target.value)} />
       <div className="mt-2"><ErrorNote error={error ?? pick.error} /></div>
       {data?.providers.toSorted((a, b) => Number(b.slug === data.current.provider) - Number(a.slug === data.current.provider)).map(p => {
         const models = p.models.filter(m => words.every(w => `${p.name} ${m}`.toLowerCase().includes(w)))
         return models.length ? (
           <section key={p.slug} className="mt-3">
-            <h3 className="px-2.5 text-[13px] font-semibold text-dim">{p.name}</h3>
+            <h3 className="px-2.5 text-compact font-semibold text-dim">{p.name}</h3>
             {models.map(m => (
               <Pressable
                 key={m}
                 disabled={pick.isPending}
                 onClick={() => pick.mutate({ provider: p.slug, model: m })}
-                className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 font-mono text-[13px] break-all text-strong hover:bg-wash pointer-coarse:py-3"
+                className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 font-mono text-compact break-all text-strong hover:bg-wash pointer-coarse:py-3"
               >
                 {m}
                 {m === thread.model && <Check className="size-4 shrink-0 text-brand-text" />}

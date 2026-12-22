@@ -17,9 +17,9 @@ export function RunInspector({ steps, running }: { steps: Step[]; running: boole
       <Pressable
         aria-expanded={open}
         onClick={() => setOpen(o => !o)}
-        className="-ml-2 flex max-w-full items-center gap-2 rounded-[9px] px-2 py-1 text-[13px] text-dim hover:bg-wash pointer-coarse:py-2"
+        className="-ml-2 flex max-w-full items-center gap-2 rounded-md px-2 py-1 text-compact text-dim hover:bg-wash pointer-coarse:py-2"
       >
-        <ChevronRight className={`size-3.5 shrink-0 transition-[rotate] duration-150 ease-snappy ${open ? "rotate-90" : ""}`} />
+        <ChevronRight className={`size-3.5 shrink-0 transition-transform duration-150 ease-snappy ${open ? "rotate-90" : ""}`} />
         {current ? (
           <span className="truncate"><span className="font-medium text-strong first-letter:uppercase">{toolLabel(current.name)}</span> {current.preview}</span>
         ) : (
@@ -32,7 +32,7 @@ export function RunInspector({ steps, running }: { steps: Step[]; running: boole
       {open && (
         <ol className="mt-1.5 divide-y divide-line rounded-lg border border-line bg-card">
           {steps.map(step => (
-            <li key={step.id} className="flex items-baseline gap-2.5 px-3.5 py-2 text-[13px]">
+            <li key={step.id} className="flex items-baseline gap-2.5 px-3.5 py-2 text-compact">
               <span className={`size-1.5 shrink-0 -translate-y-0.5 rounded-full ${DOT[step.status]}`}><span className="sr-only">{step.status}</span></span>
               <span className="shrink-0 font-medium text-strong">{toolLabel(step.name)}</span>
               <span className="min-w-0 flex-1 font-mono text-xs break-all text-dim">{step.preview}</span>

@@ -31,7 +31,7 @@ type ElementProps<K extends ComponentName> = PropsOf<K> & { elementKey: string; 
 const CARD = "w-full rounded-lg border border-line bg-card shadow-card"
 /** Everything takes a full row except metrics, which share one. */
 const FLOW = "flex w-full flex-wrap gap-2.5"
-const HEADING = "text-[13px] font-semibold text-dim"
+const HEADING = "text-compact font-semibold text-dim"
 
 function MetricCard({ label, value, delta, trend }: ElementProps<"MetricCard">) {
   const Icon = trend === "up" ? ArrowUpRight : trend === "down" ? ArrowDownRight : ArrowRight
@@ -161,7 +161,7 @@ function ChoiceCard({ elementKey, question, options, multiple }: ElementProps<"C
             >
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-strong">{o.label}</span>
-                {o.description && <span className="block text-[13px] text-dim">{o.description}</span>}
+                {o.description && <span className="block text-compact text-dim">{o.description}</span>}
               </span>
               {on && <Check className="size-4 shrink-0 text-brand-text" />}
             </Pressable>
@@ -204,7 +204,7 @@ function AssumptionStrip({ elementKey, items }: ElementProps<"AssumptionStrip">)
                 setDraft(edits[i.id] ?? i.value)
                 setEditing(i.id)
               }}
-              className={`rounded-full border px-3 py-1.5 text-[13px] pointer-coarse:py-2 ${waiting ? "border-transparent bg-warning-bg text-warning" : changed ? "border-brand bg-wash text-strong" : "border-line-strong bg-card text-strong"}`}
+              className={`rounded-full border px-3 py-1.5 text-compact pointer-coarse:py-2 ${waiting ? "border-transparent bg-warning-bg text-warning" : changed ? "border-brand bg-wash text-strong" : "border-line-strong bg-card text-strong"}`}
             >
               <span className={waiting ? "" : "text-dim"}>{i.label}: </span>
               <span className="font-medium">{edits[i.id] ?? i.value}</span>
