@@ -26,6 +26,7 @@ export function createSearch(db: Db) {
   )
 
   return {
+    has: (sessionId: string) => lastIndexed.get(sessionId) !== undefined,
     index(sessionId: string, messages: TranscriptRow[]) {
       const last = messages.at(-1)?.id ?? 0
       if (lastIndexed.get(sessionId)?.last_message_id === last) return

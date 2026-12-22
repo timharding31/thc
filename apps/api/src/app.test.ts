@@ -198,6 +198,70 @@ describe("search", () => {
     hermes.messages = async () => rows
   })
 
+  /** Makes `messages` log each request, and run `during` before it answers. */
+  const transcripts = (during: (id: string) => unknown = () => {}) => {
+    const asked: string[] = []
+    hermes.messages = async id => {
+      asked.push(id)
+      await during(id)
+      return rows
+    }
+    return asked
+  }
+
+  it("backfills the listed app and Signal threads, so search finds them", async () => {
+    sessions.set("old", session("old"))
+    sessions.set("sig", session("sig", { source: "signal" }))
+    sessions.set("gone", session("gone", { archived: true }))
+    const asked = transcripts()
+    expect(await search("lentil")).toEqual([])
+    await server.threads.backfill()
+    expect((await search("lentil")).map(h => h.id).sort()).toEqual(["old", "sig"])
+    expect(asked).toEqual(["old", "sig"])
+    await server.threads.backfill()
+    expect(asked).toEqual(["old", "sig"])
+  })
+  it("skips a thread that fails and tries it again the next time", async () => {
+    const log = vi.spyOn(console, "error")
+    sessions.set("bad", session("bad"))
+    sessions.set("ok", session("ok"))
+    let broken = true
+    const asked = transcripts(id => (broken && id === "bad" ? Promise.reject(new HermesError(502, "down")) : undefined))
+    await server.threads.backfill()
+    expect((await search("lentil")).map(h => h.id)).toEqual(["ok"])
+    expect(log).toHaveBeenCalledOnce()
+    broken = false
+    await server.threads.backfill()
+    expect(asked).toEqual(["bad", "ok", "bad"])
+    expect(await search("lentil")).toHaveLength(2)
+    log.mockRestore()
+  })
+  it("stops without failing when the thread list cannot be read", async () => {
+    const log = vi.spyOn(console, "error")
+    hermes.sessions = () => Promise.reject(new HermesError(502, "down"))
+    await expect(server.threads.backfill()).resolves.toBeUndefined()
+    expect(log).toHaveBeenCalledOnce()
+    log.mockRestore()
+  })
+  it("writes nothing for a thread deleted while its messages were on the way", async () => {
+    sessions.set("s", session("s"))
+    transcripts(async id => expect((await call("DELETE", `/api/threads/${id}`)).status).toBe(200))
+    await server.threads.backfill()
+    sessions.set("s", session("s"))
+    expect(await search("lentil")).toEqual([])
+  })
+  it("keeps the newer text of a thread opened while its messages were on the way", async () => {
+    sessions.set("s", session("s"))
+    const newer = [...rows, row(6, "assistant", "Add turmeric")]
+    hermes.messages = async () => {
+      hermes.messages = async () => newer
+      await call("GET", "/api/threads/s")
+      return rows
+    }
+    await server.threads.backfill()
+    expect(await search("turmeric")).toHaveLength(1)
+  })
+
   it("finds user and assistant text, but no tool output, tool arguments, system rows or action lines", async () => {
     await open("s")
     expect(await search("lentil")).toMatchObject([{ id: "s", title: "Title s", snippet: "Plan the lentil soup" }])

@@ -3,7 +3,7 @@
 A mobile-first web app for [Hermes Agent](https://github.com/NousResearch/hermes-agent). It talks to a stock Hermes, with no fork or patches.
 
 - **Threads** stream live, survive reloads mid-run, and can be steered, stopped, forked, pinned and moved to another model.
-- **Search** finds threads by title, and by the text of any thread that was opened or finished a run in this app.
+- **Search** finds threads by title, and by what you and the agent wrote. At startup the server indexes the listed threads that search does not cover yet.
 - **Cards** let the agent draw metrics, tables, choices, confirmations and editable assumptions in the thread.
 - **Canvas** pins one editable table or document beside the thread. Edits go back to the agent as diffs.
 - **Inbox** collects approvals and questions from every session, plus long runs, scheduled jobs and ideas. Approvals and questions from this app can be answered in place.

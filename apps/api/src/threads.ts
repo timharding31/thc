@@ -64,6 +64,7 @@ export type Threads = ReturnType<typeof createThreads>
 
 export function createThreads(db: Db, hermes: Hermes, personas: Persona[], mediaRoots: string[], bus: EventBus) {
   const search = createSearch(db)
+  const removed = new Set<string>()
   const getThread = db.prepare("SELECT * FROM threads WHERE session_id = ?")
   const openRuns = db.prepare("SELECT * FROM runs WHERE session_id = ? AND ended_at IS NULL ORDER BY started_at DESC")
   const endRun = db.prepare("UPDATE runs SET ended_at = ? WHERE run_id = ? AND ended_at IS NULL")
@@ -121,6 +122,8 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
   }
 
   function indexThread(sessionId: string, messages: TranscriptRow[]) {
+    // The thread may have been deleted while its messages were on the way.
+    if (removed.has(sessionId)) return
     indexCanvases(sessionId, messages)
     search.index(sessionId, messages)
   }
@@ -153,19 +156,43 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     bus.emit({ type: "thread", sessionId })
   }
 
+  async function list(): Promise<ThreadSummary[]> {
+    const [app, signal] = await Promise.all([hermes.sessions("api_server", 100), hermes.sessions("signal", 20)])
+    return [...app, ...signal]
+      .filter(s => !s.hidden && !s.is_internal_child && !s.archived && (s.message_count > 0 || rowFor(s.id)))
+      .map(summarize)
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
+  }
+
+  /** Indexes the listed threads that have no search entry, one at a time. Never rejects: the next start tries again. */
+  async function backfill() {
+    let threads: ThreadSummary[]
+    try {
+      threads = await list()
+    } catch (err) {
+      console.error("Search backfill could not list the threads", err)
+      return
+    }
+    for (const { id } of threads) {
+      if (search.has(id)) continue
+      try {
+        const messages = await hermes.messages(id)
+        // Opening the thread meanwhile indexed newer messages than these.
+        if (!search.has(id)) indexThread(id, messages)
+      } catch (err) {
+        console.error(`Search backfill skipped thread ${id}`, err)
+      }
+    }
+  }
+
   return {
     summarize,
     activeRun,
     indexThread,
     canvases: () =>
       db.prepare("SELECT session_id AS sessionId, canvas_id AS canvasId, title, updated_at AS updatedAt FROM canvases ORDER BY updated_at DESC LIMIT 6").all(),
-    async list(): Promise<ThreadSummary[]> {
-      const [app, signal] = await Promise.all([hermes.sessions("api_server", 100), hermes.sessions("signal", 20)])
-      return [...app, ...signal]
-        .filter(s => !s.hidden && !s.is_internal_child && !s.archived && (s.message_count > 0 || rowFor(s.id)))
-        .map(summarize)
-        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
-    },
+    list,
+    backfill,
     async search(query: string): Promise<SearchHit[]> {
       const hits = await Promise.all(
         search.find(query).map(async ({ sessionId, snippet }) => {
@@ -219,6 +246,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     },
     async remove(id: string) {
       await hermes.deleteSession(id)
+      removed.add(id)
       // An idea outlives its thread, or Hermes could raise it again.
       db.prepare("UPDATE inbox SET session_id = '' WHERE session_id = ? AND kind = 'idea'").run(id)
       for (const table of ["threads", "runs", "inbox", "canvases"]) db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(id)

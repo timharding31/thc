@@ -7,7 +7,7 @@ import { createPush } from "./push"
 
 const config = loadConfig()
 const db = openDb(config.dbPath)
-const { app } = createApp({
+const { app, threads } = createApp({
   config,
   db,
   hermes: createHermes(config),
@@ -17,6 +17,7 @@ const { app } = createApp({
 
 const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, info => {
   console.log(`thc listening on ${config.host}:${info.port}`)
+  void threads.backfill()
 })
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
