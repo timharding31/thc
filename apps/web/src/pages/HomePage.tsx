@@ -115,7 +115,15 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
       </main>
       <div className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-2 pb-3">
         {start.error && <div className="mb-2"><ErrorNote error={start.error} /></div>}
-        <Composer ref={box} value={draft} onChange={setDraft} disabled={starting || !persona} onSend={send} placeholder={persona ? `Message ${persona.name}` : "Message"} />
+        <Composer
+          ref={box}
+          value={draft}
+          onChange={setDraft}
+          disabled={starting || !persona}
+          onSend={send}
+          personaName={persona?.name}
+          placeholder={persona ? `Message ${persona.name}` : "Message"}
+        />
       </div>
     </div>
   )

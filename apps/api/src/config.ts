@@ -9,6 +9,12 @@ function required(name: string): string {
   return value
 }
 
+export interface CompleteConfig {
+  url: string
+  key: string
+  model: string
+}
+
 export interface Config {
   port: number
   host: string
@@ -27,12 +33,16 @@ export interface Config {
   uploadDir: string
   webDist: string
   pushContact: string
+  /** Optional fast OpenAI-compatible model for inline autocomplete and reply suggestions. */
+  complete: CompleteConfig | null
 }
 
 export function loadConfig(): Config {
   const devNoAuth = env.THC_DEV_NO_AUTH === "1"
   const allowedLogins = (env.THC_ALLOWED_LOGINS ?? "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean)
   if (!devNoAuth && !allowedLogins.length) throw new Error("THC_ALLOWED_LOGINS is not set")
+  const completeUrl = (env.THC_COMPLETE_URL ?? "").trim().replace(/\/$/, "")
+  const completeModel = (env.THC_COMPLETE_MODEL ?? "").trim()
   return {
     port: Number(env.THC_PORT || 4101),
     host: env.THC_HOST || "127.0.0.1",
@@ -48,6 +58,7 @@ export function loadConfig(): Config {
     uploadDir: env.THC_UPLOAD_DIR || "",
     webDist: env.THC_WEB_DIST || new URL("../../web/dist", import.meta.url).pathname,
     pushContact: env.THC_PUSH_CONTACT || "https://github.com/timharding31/thc",
+    complete: completeUrl && completeModel ? { url: completeUrl, key: (env.THC_COMPLETE_KEY ?? "").trim(), model: completeModel } : null,
   }
 }
 

@@ -10,6 +10,7 @@ import { createMiddleware } from "hono/factory"
 import { secureHeaders } from "hono/secure-headers"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
+import { contextFromMessages, createCompleter, type Completer } from "./complete"
 import type { Config, Persona } from "./config"
 import type { Db } from "./db"
 import { EventBus } from "./events"
@@ -36,6 +37,7 @@ export function createApp({
   hermes,
   personas,
   push,
+  completer = createCompleter(config.complete),
   settleMs,
 }: {
   config: Config
@@ -43,11 +45,13 @@ export function createApp({
   hermes: Hermes
   personas: Persona[]
   push: Push
+  completer?: Completer
   settleMs?: number
 }) {
   const bus = new EventBus()
   const threads = createThreads(db, hermes, personas, bus)
   const inbox = createInbox(db, hermes, threads, push, bus, settleMs)
+  const suggestionCache = new Map<string, string[]>()
   const app = new Hono()
 
   app.use(
@@ -110,6 +114,7 @@ export function createApp({
       pushKey: push.publicKey,
       hermesReachable: await hermes.healthy(),
       uploads: Boolean(config.uploadDir),
+      complete: completer.enabled,
     }),
   )
   api.get("/models", async c => {
@@ -163,6 +168,36 @@ export function createApp({
   api.post("/threads/:id/messages", async c => {
     const body = z.strictObject({ text, clientId: z.string().regex(/^[\w-]{8,64}$/) }).parse(await c.req.json())
     return c.json(await threads.send(c.req.param("id"), body.text, body.clientId), 202)
+  })
+  api.get("/threads/:id/suggestions", async c => {
+    if (!completer.enabled) return c.json({ suggestions: [] })
+    const id = c.req.param("id")
+    const messages = await hermes.messages(id)
+    const context = contextFromMessages(messages)
+    if (!context.length || context.at(-1)?.role !== "assistant") return c.json({ suggestions: [] })
+    const cacheKey = `${id}:${messages.at(-1)?.id ?? 0}`
+    const cached = suggestionCache.get(cacheKey)
+    if (cached) return c.json({ suggestions: cached })
+    const suggestions = await completer.suggest({ context }, c.req.raw.signal)
+    if (suggestions.length) {
+      if (suggestionCache.size >= 100) {
+        const oldest = suggestionCache.keys().next().value
+        if (oldest !== undefined) suggestionCache.delete(oldest)
+      }
+      suggestionCache.set(cacheKey, suggestions)
+    }
+    return c.json({ suggestions })
+  })
+  api.post("/complete", async c => {
+    if (!completer.enabled) return c.json({ completion: "" })
+    const body = z
+      .strictObject({
+        text: z.string().min(1).max(2000),
+        context: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(1000) })).max(6).default([]),
+        personaName: z.string().max(60).optional(),
+      })
+      .parse(await c.req.json())
+    return c.json({ completion: await completer.complete(body, c.req.raw.signal) })
   })
 
   api.get("/runs/:id/events", async c => {

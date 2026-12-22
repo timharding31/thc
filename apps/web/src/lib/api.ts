@@ -99,21 +99,28 @@ export interface Models {
   providers: { slug: string; name: string; models: string[] }[]
 }
 
+export interface ContextMessage {
+  role: "user" | "assistant"
+  text: string
+}
+
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
     super(message)
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let res: Response
   try {
     res = await fetch(`/api${path}`, {
       method,
+      signal,
       headers: { "X-THC": "1", ...(body === undefined || body instanceof FormData ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
     })
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw err
     throw new ApiError(0, "Can't reach lab. Check that Tailscale is on.")
   }
   const data = (await res.json().catch(() => null)) as { error?: string } | null
@@ -124,7 +131,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const t = (id: string) => `/threads/${encodeURIComponent(id)}`
 
 export const api = {
-  bootstrap: () => request<{ personas: Persona[]; pushKey: string; hermesReachable: boolean; uploads: boolean }>("GET", "/bootstrap"),
+  bootstrap: () => request<{ personas: Persona[]; pushKey: string; hermesReachable: boolean; uploads: boolean; complete: boolean }>("GET", "/bootstrap"),
+  complete: async (body: { text: string; context: ContextMessage[]; personaName?: string }, signal?: AbortSignal) =>
+    (await request<{ completion: string }>("POST", "/complete", body, signal)).completion,
+  suggestions: async (id: string) => (await request<{ suggestions: string[] }>("GET", `${t(id)}/suggestions`)).suggestions,
   models: () => request<Models>("GET", "/models"),
   canvases: async () => (await request<{ canvases: CanvasRef[] }>("GET", "/canvases")).canvases,
   threads: async () => (await request<{ threads: Thread[] }>("GET", "/threads")).threads,

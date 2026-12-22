@@ -8,6 +8,7 @@ export const keys = {
   bootstrap: ["bootstrap"] as const,
   threads: ["threads"] as const,
   thread: (id: string) => ["thread", id] as const,
+  suggestions: (id: string, afterId: number) => ["suggestions", id, afterId] as const,
   inbox: ["inbox"] as const,
   jobs: ["jobs"] as const,
   memory: ["memory"] as const,

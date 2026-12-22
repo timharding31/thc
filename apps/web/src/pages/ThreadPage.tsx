@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { describeEdit, queueEdit, type CanvasEdit } from "@thc/gen-ui/canvas"
 import { decodeMessage, encodeMessage, foldTranscript, resolveToolCall, type CardAction, type TranscriptRow } from "@thc/gen-ui/protocol"
 import type { ChoicePick } from "@thc/gen-ui/react"
-import { Button } from "@thc/ui"
+import { Button, Pressable } from "@thc/ui"
 import { ArrowDown, X } from "lucide-react"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
 import { Avatar, ErrorNote } from "../components/Bits"
 import { CanvasPane } from "../components/CanvasPane"
@@ -13,14 +13,15 @@ import { ApprovalCard, ClarifyCard, type Question } from "../components/Prompts"
 import { ThreadHeader } from "../components/ThreadHeader"
 import { TurnView, UserBubble, type TurnContext } from "../components/Turns"
 import { newId } from "../lib/actions"
-import { api } from "../lib/api"
-import { keys, useLiveRun, useMedia, usePersona, useStored, useThreads } from "../lib/hooks"
+import { api, type ContextMessage } from "../lib/api"
+import { keys, useBootstrap, useLiveRun, useMedia, usePersona, useStored, useThreads } from "../lib/hooks"
 import { buildTurns, rowsBeforeRun } from "../lib/transcript"
 import { useStickToEnd } from "../lib/useStickToEnd"
 
 const NO_ROWS: TranscriptRow[] = []
 const NO_EDITS: CanvasEdit[] = []
 const NO_PICKS: ChoicePick[] = []
+const NO_SUGGESTIONS: string[] = []
 
 const asRow = (content: string, i: number): TranscriptRow => ({
   id: -1 - i, role: "user", content, tool_calls: null, tool_call_id: null, tool_name: null, timestamp: 0,
@@ -60,6 +61,8 @@ export function ThreadPage({ id }: { id: string }) {
   const live = useLiveRun(id, run)
   const busy = Boolean(run && !live?.ended)
   const persona = usePersona(data?.thread.personaId)
+  const canComplete = useBootstrap().data?.complete ?? false
+  const composer = useRef<HTMLTextAreaElement>(null)
   const { scroller, content, away, onScroll, toEnd } = useStickToEnd(Boolean(data))
 
   const [draft, setDraft] = useStored(`thc.draft.${id}`, "")
@@ -90,6 +93,31 @@ export function ThreadPage({ id }: { id: string }) {
   )
   const turns = useMemo(() => buildTurns(before), [before])
   const clarify = useMemo(() => openClarify(during), [during])
+  const context: ContextMessage[] = useMemo(
+    () =>
+      turns
+        .map<ContextMessage | null>(t => {
+          if (t.role === "user") return t.text.trim() ? { role: "user", text: t.text.trim().slice(0, 800) } : null
+          const text = t.parts
+            .filter(p => p.kind === "text")
+            .map(p => p.text)
+            .join("\n")
+            .trim()
+          return text ? { role: "assistant", text: text.slice(0, 800) } : null
+        })
+        .filter((m): m is ContextMessage => m !== null)
+        .slice(-6),
+    [turns],
+  )
+  const readOnly = data ? data.thread.source !== "app" : false
+  const lastAssistantRowId = turns.at(-1)?.role === "agent" ? (before.at(-1)?.id ?? 0) : 0
+  const suggestions = useQuery({
+    queryKey: keys.suggestions(id, lastAssistantRowId),
+    queryFn: () => api.suggestions(id),
+    enabled: Boolean(data && canComplete && !busy && !readOnly && outgoing === null && lastAssistantRowId > 0),
+    staleTime: Infinity,
+    retry: false,
+  })
 
   // The live run goes away once the transcript has its result, so keep its error.
   const ended = live?.ended ?? null
@@ -130,6 +158,15 @@ export function ThreadPage({ id }: { id: string }) {
     setDraft("")
     setEdits(NO_EDITS)
     toEnd()
+  }
+  const fillSuggestion = (text: string) => {
+    setDraft(text)
+    requestAnimationFrame(() => {
+      const el = composer.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(text.length, text.length)
+    })
   }
 
   // Reading a thread clears its unread dot and its inbox entries.
@@ -175,11 +212,11 @@ export function ThreadPage({ id }: { id: string }) {
       </div>
     )
   }
-  const readOnly = data.thread.source !== "app"
   const approvals = run?.prompts.filter(p => p.kind === "approval") ?? []
   const question = run?.prompts.find(p => p.kind === "clarify") ?? null
   const quiet = busy && !approvals.length && !question && !clarify && !live?.turn.steps.some(s => s.status === "running") && live?.turn.parts.at(-1)?.kind !== "text"
   const optimistic = outgoing === null ? null : decodeMessage(outgoing)
+  const pills = !busy && outgoing === null && !draft.trim() ? (suggestions.data ?? NO_SUGGESTIONS) : NO_SUGGESTIONS
 
   return (
     <>
@@ -235,13 +272,29 @@ export function ThreadPage({ id }: { id: string }) {
                 ))}
               </ul>
             )}
+            {pills.length > 0 && (
+              <div role="group" aria-label="Suggested replies" className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
+                {pills.map(s => (
+                  <Pressable
+                    key={s}
+                    onClick={() => fillSuggestion(s)}
+                    className="shrink-0 rounded-full border border-line-strong bg-card px-3 py-1.5 text-compact font-medium text-strong hover:bg-wash pointer-coarse:py-2"
+                  >
+                    {s}
+                  </Pressable>
+                ))}
+              </div>
+            )}
             <Composer
+              ref={composer}
               value={draft}
               onChange={setDraft}
               onSend={send}
               onStop={busy ? () => void api.stop(run!.runId).catch(setNotice) : undefined}
               disabled={outgoing !== null}
               canSendEmpty={edits.length > 0}
+              context={context}
+              personaName={persona?.name}
               placeholder={busy ? "Steer" : `Message ${persona?.name ?? "Hermes"}`}
             />
           </div>
