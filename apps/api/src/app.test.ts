@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createApp } from "./app"
 import { cleanCompletion, createCompleter, parseSuggestions } from "./complete"
 import { loadPersonas, type Config } from "./config"
-import { openDb } from "./db"
+import { openDb, type Db } from "./db"
 import { createHermes, HermesError, type Hermes, type HermesRun, type HermesSession } from "./hermes"
 import { buildInstructions } from "./instructions"
 import type { Notification } from "./push"
@@ -24,6 +24,7 @@ let runs: Map<string, HermesRun>
 let sent: Notification[]
 let hermesDown: boolean
 let hermes: Hermes
+let db: Db
 let server: ReturnType<typeof createApp>
 let started: { input: string; instructions: string }[]
 
@@ -60,7 +61,10 @@ beforeEach(() => {
       return s
     },
     patchSession: async (id: string, patch: Partial<HermesSession>) => Object.assign(await find(id), patch),
-    deleteSession: async (id: string) => sessions.delete(id),
+    deleteSession: async (id: string) => {
+      await find(id)
+      sessions.delete(id)
+    },
     forkSession: async (id: string) => {
       const s = session(`${id}-fork`, { parent_session_id: id })
       sessions.set(s.id, s)
@@ -87,7 +91,8 @@ beforeEach(() => {
     complete: null,
   }
   const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async (n: Notification) => (sent.push(n), 1) }
-  server = createApp({ config, db: openDb(":memory:"), hermes, personas: loadPersonas(), push, settleMs: 0 })
+  db = openDb(":memory:")
+  server = createApp({ config, db, hermes, personas: loadPersonas(), push, settleMs: 0 })
 })
 
 const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -394,6 +399,64 @@ describe("search", () => {
     expect(await search("lentil")).toEqual([])
     sessions.set("there", session("there"))
     expect(await search("lentil")).toEqual([])
+  })
+  /** Sessions that THC still holds copied text or canvases of. */
+  const copied = () =>
+    (db.prepare("SELECT session_id AS id FROM message_text UNION SELECT session_id FROM search_state UNION SELECT session_id FROM canvases ORDER BY id").all() as { id: string }[]).map(r => r.id)
+  const drawCanvas = () => {
+    const args = JSON.stringify({ canvas_id: "c", title: "Soup", kind: "document", body: "x" })
+    rows = [...rows, row(6, "assistant", null, { tool_calls: [{ id: "d", function: { name: "mcp__thc__set_canvas", arguments: args } }] })]
+  }
+
+  it.each(["GET /api/threads/s", "DELETE /api/threads/s", "GET /api/search?q=lentil"])("drops both copies of a thread that Hermes no longer has on %s", async request => {
+    drawCanvas()
+    await open("s")
+    await open("kept")
+    sessions.delete("s")
+    const [method, url] = request.split(" ")
+    expect((await call(method, url)).status).toBe(url === "/api/threads/s" && method === "GET" ? 404 : 200)
+    expect(copied()).toEqual(["kept"])
+  })
+  it("drops the copies of threads deleted in Hermes at the next start, but none while Hermes fails", async () => {
+    const log = vi.spyOn(console, "error")
+    await open("gone")
+    await open("shelved", { archived: true })
+    await open("listed")
+    sessions.delete("gone")
+    const list = hermes.sessions
+    hermes.sessions = async source => (await list(source, 100)).filter(s => !s.archived)
+    hermesDown = true
+    await server.threads.backfill()
+    expect(copied()).toEqual(["gone", "listed", "shelved"])
+    hermesDown = false
+    await server.threads.backfill()
+    expect(copied()).toEqual(["listed", "shelved"])
+    log.mockRestore()
+  })
+  it("deletes the copies of the compacted sessions that a deleted thread continues, but not of the thread it was forked from", async () => {
+    await open("origin")
+    await open("first", { parent_session_id: "origin", end_reason: "compression" })
+    await open("second", { parent_session_id: "first", end_reason: "compression" })
+    await open("tip", { parent_session_id: "second" })
+    expect((await call("DELETE", "/api/threads/tip")).status).toBe(200)
+    expect(copied()).toEqual(["origin"])
+  })
+  it("finds a thread behind more compacted sessions than one search reads", async () => {
+    rows = [row(1, "user", "lentil")]
+    for (let i = 0; i < 25; i++) await open(`old${i}`, { end_reason: "compression" })
+    rows = [row(1, "user", "lentil and many other words that make this a weaker match")]
+    await open("tip")
+    expect((await search("lentil")).map(h => h.id)).toEqual(["tip"])
+  })
+  it("still opens a thread and reports a finished run when the copies cannot be written", async () => {
+    const log = vi.spyOn(console, "error")
+    sessions.set("s", session("s"))
+    db.exec("DROP TABLE message_text")
+    expect((await call("GET", "/api/threads/s")).status).toBe(200)
+    await hook("on_session_end", "s", { platform: "api_server", completed: true })
+    expect(sent).toHaveLength(1)
+    expect(log).toHaveBeenCalled()
+    log.mockRestore()
   })
   it("leaves out hidden, internal and compacted sessions, and keeps archived ones", async () => {
     await open("hidden", { hidden: true })

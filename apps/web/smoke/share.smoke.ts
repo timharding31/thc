@@ -98,6 +98,28 @@ it("sends nothing when an upload fails, and keeps the text and the file", async 
   expect(errors).toEqual([])
 })
 
+it("clears the draft of a message that goes out after the user left Home", async () => {
+  const { page, hermes, errors } = smoke
+  await share(page, { text: "Slow photo" }, [{ name: "photo.png", body: "png" }])
+  await attachments(page).waitFor()
+  let finishUpload = () => {}
+  const uploading = new Promise<void>(resolve => (finishUpload = resolve))
+  await page.route("**/api/uploads", async route => {
+    await uploading
+    await route.continue()
+  })
+  await page.getByRole("button", { name: "Send", exact: true }).click()
+  await page.getByRole("link", { name: "Inbox" }).first().click()
+  await page.waitForURL("**/inbox")
+  finishUpload()
+  await page.waitForURL("**/t/new0")
+  expect(hermes.inputs).toHaveLength(1)
+  await page.goto("/")
+  await composer(page).waitFor()
+  expect(await composer(page).inputValue()).toBe("")
+  expect(errors).toEqual([])
+})
+
 it("keeps the text and says so when uploads are off", async () => {
   const { page, errors } = smoke
   await share(page, { text: "Only text" }, [{ name: "photo.png", body: "png" }])
