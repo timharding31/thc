@@ -226,7 +226,7 @@ export function ThreadPage({ id }: { id: string }) {
 
   return (
     <>
-      <div className="flex h-full min-w-0 flex-1 flex-col">
+      <div className={`flex h-full min-w-0 flex-1 flex-col ${canvasId ? "lg:max-w-176" : ""}`}>
         <ThreadHeader thread={data.thread} onError={setNotice} onCanvas={newest && !canvasId ? () => openCanvas(newest) : undefined} />
         <div style={{ viewTransitionName: "thread-body" }} className="relative min-h-0 flex-1">
           <div
@@ -304,7 +304,7 @@ export function ThreadPage({ id }: { id: string }) {
         )}
       </div>
       {canvasId && (
-        <div className="fixed inset-0 z-30 lg:static lg:z-auto lg:w-104 lg:shrink-0 lg:border-l lg:border-line xl:w-128">
+        <div className="fixed inset-0 z-30 lg:static lg:z-auto lg:min-w-104 lg:flex-1 lg:border-l lg:border-line">
           <CanvasPane
             canvases={canvases}
             activeId={canvasId}
