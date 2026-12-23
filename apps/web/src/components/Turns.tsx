@@ -6,6 +6,7 @@ import { Lightbox, Pressable } from "@thc/ui"
 import { PanelRight } from "lucide-react"
 import { memo } from "react"
 import { splitMedia, type ClarifyAnswer, type Part, type Turn, type Usage } from "../lib/transcript"
+import { Deal } from "./Deal"
 import { Markdown, Media, mediaPictures } from "./Markdown"
 import { RunInspector } from "./RunInspector"
 
@@ -13,6 +14,8 @@ export interface TurnContext {
   state: TranscriptState
   busy: boolean
   pending: ReadonlySet<string>
+  /** Cards that were there when the thread opened. */
+  settled: ReadonlySet<string>
   picks: ChoicePick[]
   onPicks: (picks: ChoicePick[]) => void
   onAction: (actions: CardAction[], summary: string) => void
@@ -61,7 +64,7 @@ function Answers({ answers }: { answers: ClarifyAnswer[] }) {
   )
 }
 
-function PartView({ part, ctx }: { part: Part; ctx: TurnContext }) {
+function PartView({ part, ctx, running }: { part: Part; ctx: TurnContext; running: boolean }) {
   switch (part.kind) {
     case "text":
       return <Markdown text={part.text} />
@@ -71,17 +74,23 @@ function PartView({ part, ctx }: { part: Part; ctx: TurnContext }) {
       return part.answers.some(a => a.answer !== null) ? <Answers answers={part.answers} /> : null
     case "card": {
       const card = ctx.state.cards[part.callId]
-      return card ? <GenUi cardId={part.callId} state={card} busy={ctx.busy} pending={ctx.pending} picks={ctx.picks} onPicks={ctx.onPicks} onAction={ctx.onAction} /> : null
+      return card ? (
+        <Deal fresh={running && !ctx.settled.has(part.callId)}>
+          <GenUi cardId={part.callId} state={card} busy={ctx.busy} pending={ctx.pending} picks={ctx.picks} onPicks={ctx.onPicks} onAction={ctx.onAction} />
+        </Deal>
+      ) : null
     }
     case "canvas": {
       const canvas = ctx.state.canvases[ctx.state.canvasCalls[part.callId]]
       return canvas ? (
         <Pressable
+          data-canvas-row={canvas.id}
+          data-morph="canvas"
           onClick={() => ctx.onOpenCanvas(canvas.id)}
           className="flex w-full items-center gap-3 rounded-lg border border-line bg-card px-4 py-3 shadow-card hover:border-line-strong sm:w-fit sm:min-w-72"
         >
           <PanelRight className="size-4 text-brand-text" />
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-strong">{canvas.title}</span>
+          <span data-morph="canvas-title" className="min-w-0 flex-1 truncate text-sm font-semibold text-strong">{canvas.title}</span>
         </Pressable>
       ) : null
     }
@@ -93,7 +102,7 @@ export const TurnView = memo(function TurnView({ turn, ctx, running = false, usa
   return (
     <div className="grid gap-3 [&>*]:min-w-0">
       <RunInspector steps={turn.steps} running={running} usage={usage} />
-      {turn.parts.map(p => <PartView key={p.key} part={p} ctx={ctx} />)}
+      {turn.parts.map(p => <PartView key={p.key} part={p} ctx={ctx} running={running} />)}
     </div>
   )
 })

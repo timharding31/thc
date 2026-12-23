@@ -1,11 +1,12 @@
 import { Pressable } from "@thc/ui"
 import { Brain, CalendarClock, Home, Inbox, Pin, Search, Settings, type LucideIcon } from "lucide-react"
-import { useEffect } from "react"
-import { NavLink, Outlet, useMatch } from "react-router"
+import { useEffect, useState } from "react"
+import { NavLink, Outlet, useLocation, useMatch } from "react-router"
 import type { Thread } from "../lib/api"
 import { useInbox, usePrefetchThread, useThreads } from "../lib/hooks"
 import { closeNotifications } from "../lib/push"
 import { Avatar } from "./Bits"
+import "./tabs.css"
 
 const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/", label: "Home", icon: Home },
@@ -74,16 +75,26 @@ function Sidebar({ onSearch }: { onSearch: () => void }) {
 
 function Tabs() {
   const needs = useNeedsYou()
+  const { pathname } = useLocation()
+  const at = NAV.findIndex(n => n.to === pathname)
+  const [tap, setTap] = useState({ to: "", count: 0 })
   return (
-    <nav className="flex shrink-0 border-t border-line bg-subtle pb-safe md:hidden">
+    <nav className="relative flex shrink-0 border-t border-line bg-subtle pb-safe md:hidden">
+      {at >= 0 && (
+        <span aria-hidden style={{ translate: `${at * 100}%` }} className="absolute top-1.5 left-0 flex w-1/5 justify-center transition-transform duration-300 ease-snappy">
+          <span className="h-7 w-13 rounded-full bg-wash-strong" />
+        </span>
+      )}
       {NAV.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
-          className={({ isActive }) => `flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-2xs font-medium ${isActive ? "text-brand-text" : "text-dim"}`}
+          onClick={() => setTap(t => ({ to, count: t.count + 1 }))}
+          className={({ isActive }) => `group relative flex h-14 flex-1 flex-col items-center justify-center gap-1.5 text-2xs font-medium ${isActive ? "text-brand-text" : "text-dim"}`}
         >
-          <span className="relative">
-            <Icon className="size-5" />
+          <span className="relative transition-transform duration-120 ease-snappy group-active:scale-80">
+            {/* A new key restarts the icon's move on every tap. */}
+            <Icon key={tap.to === to ? tap.count : 0} data-tapped={tap.to === to || undefined} className="size-5 overflow-visible" />
             {to === "/inbox" && needs > 0 && (
               <span className="absolute -top-1.5 -right-2.5 min-w-4 rounded-full bg-need px-1 text-center text-3xs leading-4 font-bold text-bg">{needs}</span>
             )}

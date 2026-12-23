@@ -24,7 +24,7 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Opening a thread: its row turns into the header and the messages rise. src/lib/morph.ts starts it. */
+/* Opening a thread: its row turns into the header and the messages rise. src/lib/morph.ts starts this and the canvas below. */
 ::view-transition {
   pointer-events: none;
 }
@@ -37,12 +37,27 @@ body {
   animation-duration: 220ms;
 }
 ::view-transition-old(thread-title),
-::view-transition-new(thread-title) {
+::view-transition-new(thread-title),
+::view-transition-old(canvas-title),
+::view-transition-new(canvas-title) {
   width: auto;
   height: 100%;
 }
 ::view-transition-new(thread-body):only-child {
   animation: 450ms cubic-bezier(0.2, 0.9, 0.25, 1) both thread-rise;
+}
+/* Opening a canvas on a phone: its row grows into it. */
+::view-transition-group(canvas) {
+  overflow: clip;
+  border-radius: 14px;
+  background: var(--bg-subtle);
+}
+/* Both titles have the same words in different weights, so a fade between them would show double. */
+::view-transition-old(canvas-title) {
+  display: none;
+}
+::view-transition-new(canvas-title) {
+  animation: none;
 }
 @keyframes thread-rise {
   from {
