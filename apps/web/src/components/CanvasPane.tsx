@@ -1,7 +1,7 @@
 import { applyEdit, type Canvas, type CanvasColumn, type CanvasEdit, type CanvasRow, type Cell } from "@thc/gen-ui/canvas"
 import { Button, Checkbox, Menu, MenuItem, Select, Textarea } from "@thc/ui"
 import { ArrowLeftRight, Pencil, Plus, Trash2, Undo2, X } from "lucide-react"
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import { Diagram } from "./Diagram"
 import { Markdown } from "./Markdown"
 
@@ -51,9 +51,7 @@ export function CanvasPane({
         {canvas.kind === "table" ? (
           <Table canvas={canvas} edits={mine} onEdit={onEdit} readOnly={readOnly} />
         ) : (
-          <Source key={canvas.id} canvas={canvas} onEdit={onEdit} readOnly={readOnly}>
-            {canvas.kind === "diagram" ? <Diagram title={canvas.title} source={canvas.body} /> : <Markdown text={canvas.body} />}
-          </Source>
+          <Source key={canvas.id} canvas={canvas} onEdit={onEdit} readOnly={readOnly} />
         )}
       </div>
     </section>
@@ -76,7 +74,7 @@ function Table({ canvas, edits, onEdit, readOnly }: { canvas: Extract<Canvas, { 
     />
   )
   return (
-    <>
+    <div className="mx-auto max-w-3xl">
       <ul className="divide-y divide-line rounded-lg border border-line bg-card shadow-card">
         {canvas.rows.map(row => (
           <li key={row.id} className="group flex items-start gap-1 py-2 pr-1.5 pl-3.5">
@@ -116,7 +114,7 @@ function Table({ canvas, edits, onEdit, readOnly }: { canvas: Extract<Canvas, { 
           Add row
         </Button>
       )}
-    </>
+    </div>
   )
 }
 
@@ -168,8 +166,8 @@ function CellField({ row, column, lead, readOnly, changed, onChange }: { row: Ca
   )
 }
 
-/** Shows what a body draws as `children`, and edits the body as text. */
-function Source({ canvas, onEdit, readOnly, children }: { canvas: Extract<Canvas, { body: string }>; onEdit: (e: CanvasEdit) => void; readOnly: boolean; children: ReactNode }) {
+/** Shows what a body draws, and edits the body as text. */
+function Source({ canvas, onEdit, readOnly }: { canvas: Extract<Canvas, { body: string }>; onEdit: (e: CanvasEdit) => void; readOnly: boolean }) {
   const [draft, setDraft] = useState<string | null>(null)
   if (draft !== null) {
     return (
@@ -190,15 +188,23 @@ function Source({ canvas, onEdit, readOnly, children }: { canvas: Extract<Canvas
       </div>
     )
   }
+  const edit = !readOnly && (
+    <Button size="sm" onClick={() => setDraft(canvas.body)}>
+      <Pencil className="size-3.5" />
+      Edit
+    </Button>
+  )
+  if (canvas.kind === "diagram") {
+    return (
+      <div className="flex max-h-full flex-col rounded-lg border border-line bg-card p-4 shadow-card">
+        <Diagram title={canvas.title} source={canvas.body}>{edit}</Diagram>
+      </div>
+    )
+  }
   return (
-    <div className="rounded-lg border border-line bg-card p-4 shadow-card">
-      {children}
-      {!readOnly && (
-        <Button size="sm" className="mt-4" onClick={() => setDraft(canvas.body)}>
-          <Pencil className="size-3.5" />
-          Edit
-        </Button>
-      )}
+    <div className="mx-auto max-w-3xl rounded-lg border border-line bg-card p-4 shadow-card">
+      <Markdown text={canvas.body} />
+      {edit && <div className="mt-4">{edit}</div>}
     </div>
   )
 }
