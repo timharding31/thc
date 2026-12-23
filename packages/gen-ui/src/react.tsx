@@ -44,7 +44,7 @@ const HEADING = "text-compact font-semibold text-dim"
 function MetricCard({ label, value, delta, trend }: ElementProps<"MetricCard">) {
   const Icon = trend === "up" ? ArrowUpRight : trend === "down" ? ArrowDownRight : ArrowRight
   return (
-    <div className={`${CARD} min-w-32 flex-1 px-3.5 py-3`}>
+    <div data-card className={`${CARD} min-w-32 flex-1 px-3.5 py-3`}>
       <div className={HEADING}>{label}</div>
       <div className="mt-0.5 text-xl font-bold text-strong tabular-nums">{value}</div>
       {delta && (
@@ -80,7 +80,7 @@ function DataTable({ columns, rows }: ElementProps<"DataTable">) {
       })
     : rows
   return (
-    <div className={`${CARD} overflow-x-auto`}>
+    <div data-card className={`${CARD} overflow-x-auto`}>
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-line">
@@ -120,7 +120,7 @@ function ConfirmCard({ elementKey, title, consequence, details, confirmLabel = "
   const { state, busy, act } = useCard()
   const decision = state.decisions[elementKey]?.action
   return (
-    <div className={`${CARD} p-4`}>
+    <div data-card className={`${CARD} p-4`}>
       <div className="flex items-start justify-between gap-3">
         <div className="font-semibold text-strong">{title}</div>
         {decision === "approve" && <Badge tone="success">Approved</Badge>}
@@ -162,7 +162,7 @@ function ChoiceCard({ elementKey, question, options, multiple }: ElementProps<"C
   }
   const active = chosen ?? picked
   return (
-    <div className={`${CARD} p-4`}>
+    <div data-card className={`${CARD} p-4`}>
       <div className="font-semibold text-strong">{question}</div>
       <div className="mt-3 grid gap-2" role={multiple ? "group" : "radiogroup"} aria-label={question}>
         {options.map(o => {
@@ -208,7 +208,7 @@ function AssumptionStrip({ elementKey, items }: ElementProps<"AssumptionStrip">)
     setEditing(null)
   }
   return (
-    <div className="w-full">
+    <div data-card className="w-full">
       <div className={`mb-1.5 ${HEADING}`}>Assuming</div>
       <div className="flex flex-wrap gap-1.5">
         {items.map(i => {
@@ -255,7 +255,7 @@ const COMPONENTS: { [K in ComponentName]: (props: ElementProps<K>) => ReactNode 
     </section>
   ),
   MetricCard,
-  KeyValueList: ({ items }) => <div className={`${CARD} px-4 py-1`}><Pairs items={items} /></div>,
+  KeyValueList: ({ items }) => <div data-card className={`${CARD} px-4 py-1`}><Pairs items={items} /></div>,
   DataTable,
   ConfirmCard,
   ChoiceCard,

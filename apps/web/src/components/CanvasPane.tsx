@@ -30,14 +30,14 @@ export function CanvasPane({
   const mine = edits.filter(e => e.canvas === saved.id)
   const canvas = mine.reduce(applyEdit, saved)
   return (
-    <section aria-label="Canvas" className="flex h-full min-h-0 flex-col bg-subtle">
+    <section aria-label="Canvas" data-canvas-pane data-morph="canvas" className="flex h-full min-h-0 flex-col bg-subtle">
       <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-4 pt-safe lg:pt-0">
         {canvases.length > 1 ? (
           <Select aria-label="Canvas" value={saved.id} onChange={e => onSelect(e.target.value)} className="min-w-0 flex-1 font-semibold">
             {canvases.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
           </Select>
         ) : (
-          <h2 className="min-w-0 flex-1 truncate font-bold text-strong">{canvas.title}</h2>
+          <h2 data-morph="canvas-title" className="min-w-0 flex-1 truncate font-bold text-strong">{canvas.title}</h2>
         )}
         {mine.length > 0 && (
           <Button size="sm" variant="ghost" onClick={onDiscard}>

@@ -16,6 +16,7 @@ import { TurnView, UserBubble, type TurnContext } from "../components/Turns"
 import { newId } from "../lib/actions"
 import { api, type ContextMessage, type FinishedRun } from "../lib/api"
 import { keys, useBootstrap, useLiveRun, useMedia, usePersona, useStored, useThreads, useWhenVisible } from "../lib/hooks"
+import { morphCanvas } from "../lib/morph"
 import { closeNotifications } from "../lib/push"
 import { buildTurns, rowsBeforeRun, turnUsage } from "../lib/transcript"
 import { useStickToEnd } from "../lib/useStickToEnd"
@@ -25,6 +26,7 @@ const NO_RUNS: FinishedRun[] = []
 const NO_EDITS: CanvasEdit[] = []
 const NO_PICKS: ChoicePick[] = []
 const NO_SUGGESTIONS: string[] = []
+const NONE: ReadonlySet<string> = new Set()
 
 const asRow = (content: string, i: number): TranscriptRow => ({
   id: -1 - i, role: "user", content, tool_calls: null, tool_call_id: null, tool_name: null, timestamp: 0,
@@ -190,10 +192,19 @@ export function ThreadPage({ id }: { id: string }) {
   const wanted = params.get("canvas")
   const newest = canvases.at(-1)?.id
   const canvasId = canvases.length ? (canvases.some(c => c.id === wanted) ? wanted : desktop && !closed ? newest : null) : null
-  const openCanvas = useCallback((canvas: string) => setParams({ canvas }, { replace: desktop }), [setParams, desktop])
+  const selectCanvas = useCallback((canvas: string) => setParams({ canvas }, { replace: desktop }), [setParams, desktop])
+  // On a phone the canvas covers the thread, so its row grows into it. On a desktop it opens beside the thread.
+  const openCanvas = useCallback(
+    (canvas: string) => (desktop ? selectCanvas(canvas) : morphCanvas(canvas, () => selectCanvas(canvas))),
+    [desktop, selectCanvas],
+  )
   const closeCanvas = () => {
-    setClosed(true)
-    setParams({}, { replace: true })
+    const close = () => {
+      setClosed(true)
+      setParams({}, { replace: true })
+    }
+    if (desktop || !canvasId) close()
+    else morphCanvas(canvasId, close)
   }
 
   const onAction = useCallback(
@@ -203,10 +214,13 @@ export function ThreadPage({ id }: { id: string }) {
     },
     [mutate, picks, setPicks],
   )
+  // A card that arrives later is new, and the cat deals it.
+  const [settled, setSettled] = useState<ReadonlySet<string> | null>(null)
+  if (data && !settled) setSettled(new Set(Object.keys(state.cards)))
   const cardsBusy = busy || outgoing !== null
   const ctx: TurnContext = useMemo(
-    () => ({ state, busy: cardsBusy, pending, picks, onPicks: setPicks, onAction, onOpenCanvas: openCanvas }),
-    [state, cardsBusy, pending, picks, setPicks, onAction, openCanvas],
+    () => ({ state, busy: cardsBusy, pending, settled: settled ?? NONE, picks, onPicks: setPicks, onAction, onOpenCanvas: openCanvas }),
+    [state, cardsBusy, pending, settled, picks, setPicks, onAction, openCanvas],
   )
 
   if (!data) {
@@ -308,7 +322,7 @@ export function ThreadPage({ id }: { id: string }) {
           <CanvasPane
             canvases={canvases}
             activeId={canvasId}
-            onSelect={openCanvas}
+            onSelect={selectCanvas}
             edits={edits}
             onEdit={e => setEdits(queueEdit(edits, e))}
             onDiscard={() => setEdits(edits.filter(e => e.canvas !== canvasId))}

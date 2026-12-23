@@ -1,0 +1,64 @@
+/* What each icon in the bottom bar does when it is tapped. The selectors follow the order of the shapes in lucide's icons. */
+
+[data-tapped] * {
+  transform-box: view-box;
+}
+
+/* The door opens and the house hops. */
+.lucide-house[data-tapped] path:nth-child(1) {
+  transform-origin: 9px 21px;
+  animation: tab-door 550ms cubic-bezier(0.3, 0.9, 0.4, 1);
+}
+.lucide-house[data-tapped] path:nth-child(2) {
+  transform-origin: 12px 21px;
+  animation: tab-hop 450ms cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+/* Mail drops into the tray. */
+.lucide-inbox[data-tapped] polyline {
+  animation: tab-drop 500ms cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+/* The clock's hands go around. */
+.lucide-calendar-clock[data-tapped] path:nth-child(5) {
+  transform-origin: 16px 16px;
+  animation: tab-turn 700ms cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+
+/* The two halves of the brain part and close. */
+.lucide-brain[data-tapped] path {
+  animation: tab-part 550ms cubic-bezier(0.3, 1.2, 0.5, 1);
+}
+.lucide-brain[data-tapped] path:is(:nth-child(1), :nth-child(5), :nth-child(6), :nth-child(8)) {
+  --part: -2px;
+}
+.lucide-brain[data-tapped] path:is(:nth-child(2), :nth-child(4), :nth-child(7), :nth-child(9)) {
+  --part: 2px;
+}
+
+/* The gear turns. */
+.lucide-settings[data-tapped] path {
+  transform-origin: 12px 12px;
+  animation: tab-gear 650ms cubic-bezier(0.3, 1.2, 0.4, 1);
+}
+
+@keyframes tab-door {
+  35%, 60% { transform: scaleX(0.3); }
+}
+@keyframes tab-hop {
+  35% { transform: scaleY(1.14); }
+  65% { transform: scaleY(0.95); }
+}
+@keyframes tab-drop {
+  0% { transform: translateY(-9px); opacity: 0; }
+  45% { transform: translateY(2px); opacity: 1; }
+}
+@keyframes tab-turn {
+  from { transform: rotate(-360deg); }
+}
+@keyframes tab-part {
+  35% { transform: translateX(var(--part, 0)); }
+}
+@keyframes tab-gear {
+  from { transform: rotate(-120deg); }
+}

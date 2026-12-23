@@ -5,6 +5,11 @@
   clip-path: inset(-60px -4px 0);
 }
 
+/* A thrown card squashes him against his seat. */
+[data-cat-stage] > * {
+  transform-origin: bottom;
+}
+
 [data-part] {
   transform-box: view-box;
 }

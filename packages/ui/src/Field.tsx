@@ -28,7 +28,8 @@ export function Textarea({
   className = "",
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & { variant?: TextareaVariant; tone?: TextareaTone; ref?: Ref<HTMLTextAreaElement> }) {
-  return <textarea className={`${TEXTAREA_VARIANTS[variant]} ${TEXTAREA_TONES[tone]} ${className}`} {...props} />
+  // In a sheet, a drag inside the text must not close the sheet and lose what was typed.
+  return <textarea data-base-ui-swipe-ignore className={`${TEXTAREA_VARIANTS[variant]} ${TEXTAREA_TONES[tone]} ${className}`} {...props} />
 }
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
