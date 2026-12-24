@@ -10,6 +10,7 @@ import { DemoPage } from "./pages/DemoPage"
 import { HomePage } from "./pages/HomePage"
 import { InboxPage } from "./pages/InboxPage"
 import { JobsPage } from "./pages/JobsPage"
+import { LiveDemoPage } from "./pages/LiveDemoPage"
 import { MemoryPage } from "./pages/MemoryPage"
 import { SettingsPage } from "./pages/SettingsPage"
 import { ThreadPage } from "./pages/ThreadPage"
@@ -71,6 +72,8 @@ function Main() {
           <Route path="demo" element={<DemoPage theme={theme} onTheme={setTheme} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
+        {/* Outside the shell, so that play and pause is its only control. */}
+        <Route path="demo/live" element={<LiveDemoPage />} />
       </Routes>
       <Palette open={searching} onOpenChange={setSearching} />
     </ThemeRoot>
