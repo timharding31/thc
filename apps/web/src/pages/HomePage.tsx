@@ -9,7 +9,7 @@ import { Composer } from "../components/Composer"
 import { NeedsYou, useDecisions } from "../components/NeedsYou"
 import { ThreadStatus } from "../components/Shell"
 import { useStartThread } from "../lib/actions"
-import { api } from "../lib/api"
+import { api, type Persona, type Thread } from "../lib/api"
 import { timeAgo, useBootstrap, useInbox, useNow, usePersona, usePrefetchThread, useStored, useThreads } from "../lib/hooks"
 import { morphThread } from "../lib/morph"
 import { takeShares } from "../lib/share"
@@ -20,7 +20,6 @@ const LIST = "divide-y divide-line rounded-lg border border-line bg-card shadow-
 
 export function HomePage({ onSearch }: { onSearch: () => void }) {
   const now = useNow()
-  const navigate = useNavigate()
   const boot = useBootstrap()
   const threads = useThreads()
   const inbox = useInbox()
@@ -29,7 +28,6 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
   const [draft, setDraft] = useStored("thc.draft.home", "")
   const persona = usePersona(personaId)
   const start = useStartThread()
-  const prefetch = usePrefetchThread()
   const box = useRef<HTMLTextAreaElement>(null)
   const [starting, setStarting] = useState(false)
   const [params, setParams] = useSearchParams()
@@ -81,28 +79,18 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
           <section>
             <SectionTitle>Agents</SectionTitle>
             <div className="grid grid-cols-3 gap-2.5 pt-7">
-              {boot.data?.personas.map(p => {
-                const on = p.id === persona?.id
-                const mood = moodOf(p.id)
-                return (
-                  <Pressable
-                    key={p.id}
-                    data-agent={p.id}
-                    aria-pressed={on}
-                    onClick={() => {
-                      setPersonaId(p.id)
-                      box.current?.focus()
-                    }}
-                    className={`flex min-w-0 flex-col items-center rounded-lg border bg-card pb-3 shadow-card ${on ? "border-brand" : "border-line hover:border-line-strong"}`}
-                  >
-                    <span data-cat-stage className="mb-2 flex h-16.5 w-full justify-center border-b border-line">
-                      <Cat avatar={p.avatar} mood={mood} className="-mt-6.5 size-29.5 shrink-0" />
-                    </span>
-                    <span className="text-sm font-semibold text-strong">{p.name}</span>{" "}
-                    <span className={`text-xs font-medium ${mood === "needs" ? "text-need" : mood === "working" ? "text-brand-text" : "text-dim"}`}>{MOODS[mood]}</span>
-                  </Pressable>
-                )
-              })}
+              {boot.data?.personas.map(p => (
+                <AgentCard
+                  key={p.id}
+                  persona={p}
+                  mood={moodOf(p.id)}
+                  on={p.id === persona?.id}
+                  onClick={() => {
+                    setPersonaId(p.id)
+                    box.current?.focus()
+                  }}
+                />
+              ))}
             </div>
             {persona && persona.starters.length > 0 && (
               <div className="mt-2.5 flex flex-wrap gap-2">
@@ -128,36 +116,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
               </div>
             </section>
           )}
-          {Boolean(threads.data?.length) && (
-            <section>
-              <div className="flex items-start justify-between">
-                <SectionTitle>Recent</SectionTitle>
-                <Button size="icon" variant="ghost" aria-label="Search threads" className="-mt-1.5" onClick={onSearch}><Search className="size-4" /></Button>
-              </div>
-              <div className={LIST}>
-                {threads.data?.slice(0, 8).map(t => (
-                  <Link
-                    key={t.id}
-                    to={`/t/${t.id}`}
-                    data-thread={t.id}
-                    onPointerDown={() => prefetch(t.id)}
-                    onClick={e => {
-                      // The browser opens these in a new tab or window.
-                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-                      e.preventDefault()
-                      morphThread(t.id, () => void navigate(`/t/${t.id}`))
-                    }}
-                    className={ROW}
-                  >
-                    <span data-morph="thread-avatar"><Avatar personaId={t.personaId} /></span>
-                    <span data-morph="thread-title" className={`min-w-0 flex-1 truncate text-sm text-strong ${t.unread ? "font-bold" : "font-medium"}`}>{t.title}</span>
-                    <ThreadStatus thread={t} />
-                    <span className="text-xs text-faint">{timeAgo(t.updatedAt, now)}</span>
-                  </Link>
-                ))}
-              </div>
-            </section>
-          )}
+          {Boolean(threads.data?.length) && <RecentThreads threads={threads.data!.slice(0, 8)} onSearch={onSearch} />}
           <ErrorNote error={threads.error} />
         </div>
       </main>
@@ -178,5 +137,58 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
         />
       </div>
     </div>
+  )
+}
+
+export function AgentCard({ persona, mood, on, onClick }: { persona: Persona; mood: keyof typeof MOODS; on: boolean; onClick: () => void }) {
+  return (
+    <Pressable
+      data-agent={persona.id}
+      aria-pressed={on}
+      onClick={onClick}
+      className={`flex min-w-0 flex-col items-center rounded-lg border bg-card pb-3 shadow-card ${on ? "border-brand" : "border-line hover:border-line-strong"}`}
+    >
+      <span data-cat-stage className="mb-2 flex h-16.5 w-full justify-center border-b border-line">
+        <Cat avatar={persona.avatar} mood={mood} className="-mt-6.5 size-29.5 shrink-0" />
+      </span>
+      <span className="text-sm font-semibold text-strong">{persona.name}</span>{" "}
+      <span className={`text-xs font-medium ${mood === "needs" ? "text-need" : mood === "working" ? "text-brand-text" : "text-dim"}`}>{MOODS[mood]}</span>
+    </Pressable>
+  )
+}
+
+export function RecentThreads({ threads, onSearch }: { threads: Thread[]; onSearch: () => void }) {
+  const now = useNow()
+  const navigate = useNavigate()
+  const prefetch = usePrefetchThread()
+  return (
+    <section>
+      <div className="flex items-start justify-between">
+        <SectionTitle>Recent</SectionTitle>
+        <Button size="icon" variant="ghost" aria-label="Search threads" className="-mt-1.5" onClick={onSearch}><Search className="size-4" /></Button>
+      </div>
+      <div className={LIST}>
+        {threads.map(t => (
+          <Link
+            key={t.id}
+            to={`/t/${t.id}`}
+            data-thread={t.id}
+            onPointerDown={() => prefetch(t.id)}
+            onClick={e => {
+              // The browser opens these in a new tab or window.
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+              e.preventDefault()
+              morphThread(t.id, () => void navigate(`/t/${t.id}`))
+            }}
+            className={ROW}
+          >
+            <span data-morph="thread-avatar"><Avatar personaId={t.personaId} /></span>
+            <span data-morph="thread-title" className={`min-w-0 flex-1 truncate text-sm text-strong ${t.unread ? "font-bold" : "font-medium"}`}>{t.title}</span>
+            <ThreadStatus thread={t} />
+            <span className="text-xs text-faint">{timeAgo(t.updatedAt, now)}</span>
+          </Link>
+        ))}
+      </div>
+    </section>
   )
 }

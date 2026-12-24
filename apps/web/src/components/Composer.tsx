@@ -141,6 +141,7 @@ export function Composer({
   held = NO_FILES,
   onRemoveHeld,
   perch,
+  ghost: scripted,
   ref,
 }: {
   value: string
@@ -159,6 +160,8 @@ export function Composer({
   onRemoveHeld?: (file: File) => void
   /** Sits on the top edge of the message box, at the right. */
   perch?: ReactNode
+  /** Shown in place of the autocomplete's own suggestion. */
+  ghost?: string
   ref?: Ref<HTMLTextAreaElement>
 }) {
   const touch = useMedia("(pointer: coarse)")
@@ -199,13 +202,14 @@ export function Composer({
     }
   }
 
-  const { ghost, clear, dismiss } = useAutocomplete({
+  const { ghost: suggested, clear, dismiss } = useAutocomplete({
     value,
     enabled: canComplete && !disabled,
     active: focused && atEnd,
     context,
     personaName,
   })
+  const ghost = scripted ?? suggested
 
   const syncCaret = (el: HTMLTextAreaElement) => {
     setAtEnd(el.selectionStart === el.value.length && el.selectionEnd === el.value.length)
