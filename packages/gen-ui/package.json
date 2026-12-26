@@ -6,6 +6,7 @@
   "exports": {
     "./catalog": "./src/catalog.ts",
     "./canvas": "./src/canvas.ts",
+    "./look": "./src/look.ts",
     "./protocol": "./src/protocol.ts",
     "./react": "./src/react.tsx"
   },

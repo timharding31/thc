@@ -8,12 +8,13 @@ import { useCallback, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
 import { ErrorNote } from "../components/Bits"
 import { CanvasPane } from "../components/CanvasPane"
-import { Cat } from "../components/Cat"
+import { Cat } from "../components/cat/Cat"
 import { Composer } from "../components/Composer"
 import { ApprovalCard, ClarifyCard, type Question } from "../components/Prompts"
 import { ThreadHeader } from "../components/ThreadHeader"
 import { TurnView, UserBubble, type TurnContext } from "../components/Turns"
 import { newId } from "../lib/actions"
+import { accent } from "../lib/accent"
 import { api, type ContextMessage, type FinishedRun } from "../lib/api"
 import { keys, useBootstrap, useLiveRun, useMedia, usePersona, useStored, useThreads, useWhenVisible } from "../lib/hooks"
 import { morphCanvas } from "../lib/morph"
@@ -240,7 +241,7 @@ export function ThreadPage({ id }: { id: string }) {
 
   return (
     <>
-      <div className={`flex h-full min-w-0 flex-1 flex-col ${canvasId ? "lg:max-w-176" : ""}`}>
+      <div {...accent(persona?.look.color)} className={`flex h-full min-w-0 flex-1 flex-col ${canvasId ? "lg:max-w-176" : ""}`}>
         <ThreadHeader thread={data.thread} onError={setNotice} onCanvas={newest && !canvasId ? () => openCanvas(newest) : undefined} />
         <div style={{ viewTransitionName: "thread-body" }} className="relative min-h-0 flex-1">
           <div
@@ -311,14 +312,14 @@ export function ThreadPage({ id }: { id: string }) {
               canSendEmpty={edits.length > 0}
               context={context}
               personaName={persona?.name}
-              perch={persona && <Cat avatar={persona.avatar} mood={mood} className="mt-4 size-24" />}
+              perch={persona && <Cat look={persona.look} mood={mood} className="mt-4 size-24" />}
               placeholder={busy ? "Steer" : `Message ${persona?.name ?? "Hermes"}`}
             />
           </div>
         )}
       </div>
       {canvasId && (
-        <div className="fixed inset-0 z-30 lg:static lg:z-auto lg:min-w-104 lg:flex-1 lg:border-l lg:border-line">
+        <div {...accent(persona?.look.color)} className="fixed inset-0 z-30 lg:static lg:z-auto lg:min-w-104 lg:flex-1 lg:border-l lg:border-line">
           <CanvasPane
             canvases={canvases}
             activeId={canvasId}

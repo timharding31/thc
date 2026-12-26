@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 
 /**
- * Holds what the Hermes transcript does not: persona tags, run ids, inbox state and push subscriptions.
+ * Holds what the Hermes transcript does not: agents, persona tags, run ids, inbox state and push subscriptions.
  * It also holds two copies made from transcripts: the canvas list and the text that search reads.
  * Both can be rebuilt from Hermes, and deleting a thread deletes them.
  */
@@ -56,6 +56,7 @@ export function openDb(path: string): Db {
       created_at REAL NOT NULL
     );
     CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, received_at REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS personas (id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `)
   addColumn(db, "inbox", "idea", "TEXT")

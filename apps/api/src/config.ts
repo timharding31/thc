@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { lookSchema, type Look } from "@thc/gen-ui/look"
 import { z } from "zod"
 
 const env = process.env
@@ -62,20 +63,35 @@ export function loadConfig(): Config {
   }
 }
 
-const personaSchema = z.strictObject({
-  id: z.string().regex(/^[\w-]{1,40}$/),
-  name: z.string().min(1).max(40),
-  role: z.string().max(80),
-  avatar: z.string().startsWith("/avatars/"),
+/** What the user can edit. */
+export const personaEdit = z.strictObject({
+  name: z.string().trim().min(1).max(40),
+  role: z.string().trim().max(80),
+  look: lookSchema,
   systemPrompt: z.string().max(8000).default(""),
-  defaultAssumptions: z.array(z.string().max(120)).max(6).default([]),
-  starters: z.array(z.string().max(200)).max(4).default([]),
+  defaultAssumptions: z.array(z.string().trim().min(1).max(120)).max(6).default([]),
+  starters: z.array(z.string().trim().min(1).max(200)).max(4).default([]),
+})
+export const personaSchema = personaEdit.extend({
+  id: z.string().regex(/^[\w-]{1,40}$/),
   model: z.strictObject({ provider: z.string(), model: z.string() }).optional(),
 })
 export type Persona = z.infer<typeof personaSchema>
 
-/** THC_PERSONAS_FILE holds private prompts. The repo ships generic examples only. */
+/** Older persona files name a picture instead of a look. */
+const PICTURES: Record<string, Look> = {
+  "/avatars/hermes-blue.webp": { color: "#2f62d9", headwear: { item: "wings" }, clothing: { item: "cape" }, prop: { item: "quill" } },
+  "/avatars/cooking-red.webp": { color: "#c93636", headwear: { item: "toque" }, neckwear: { item: "kerchief" }, clothing: { item: "chef" }, prop: { item: "bowl" } },
+  "/avatars/coding-mint-green.webp": { color: "#2fae80", eyewear: { item: "glasses" }, clothing: { item: "hoodie" }, prop: { item: "keyboard" } },
+}
+const filePersona = z.preprocess(value => {
+  if (typeof value !== "object" || value === null || !("avatar" in value)) return value
+  const { avatar, ...rest } = value
+  return { look: PICTURES[String(avatar)] ?? { color: "#2f62d9" }, ...rest }
+}, personaSchema)
+
+/** The agents of a new database. THC_PERSONAS_FILE holds private prompts. The repo ships generic examples only. */
 export function loadPersonas(): Persona[] {
   const file = env.THC_PERSONAS_FILE || new URL("../personas.example.json", import.meta.url).pathname
-  return z.array(personaSchema).min(1).parse(JSON.parse(readFileSync(file, "utf8")))
+  return z.array(filePersona).min(1).parse(JSON.parse(readFileSync(file, "utf8")))
 }

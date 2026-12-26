@@ -4,7 +4,7 @@ import { Button } from "@thc/ui"
 import { Pause, Play } from "lucide-react"
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { CanvasPane } from "../components/CanvasPane"
-import { Cat } from "../components/Cat"
+import { Cat } from "../components/cat/Cat"
 import { Composer } from "../components/Composer"
 import { SectionTitle } from "../components/Bits"
 import { ThreadHeader } from "../components/ThreadHeader"
@@ -118,7 +118,7 @@ function DemoThread({ frame }: { frame: Frame }) {
             onChange={noop}
             onSend={noop}
             onStop={busy ? noop : undefined}
-            perch={<Cat avatar={DEMO_AGENT.avatar} mood={busy ? "working" : "gone"} className="mt-4 size-24" />}
+            perch={<Cat look={DEMO_AGENT.look} mood={busy ? "working" : "gone"} className="mt-4 size-24" />}
             placeholder={busy ? "Steer" : `Message ${DEMO_AGENT.name}`}
           />
         </div>

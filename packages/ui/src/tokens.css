@@ -152,6 +152,24 @@
   --sh-float: 0 16px 40px -8px oklch(0.30 0.08 33 / 0.18), 0 0 0 1px color-mix(in oklch, oklch(0.35 0.08 33) 18%, transparent);
 }
 
+/* An agent's theme color, at a lightness that stays readable on the theme. See apps/web/src/lib/accent.ts. */
+[data-theme="tokyo-night"] [data-accent] {
+  --brand: oklch(from var(--accent) 0.76 min(c, 0.13) h);
+  --brand-hover: oklch(from var(--accent) 0.82 min(c, 0.11) h);
+  --brand-text: oklch(from var(--accent) 0.8 min(c, 0.12) h);
+  --focus: var(--brand-hover);
+  --wash: oklch(from var(--brand) l c h / 0.12);
+  --wash-strong: oklch(from var(--brand) l c h / 0.22);
+}
+[data-theme^="hh-"] [data-accent] {
+  --brand: oklch(from var(--accent) 0.45 min(c, 0.14) h);
+  --brand-hover: oklch(from var(--accent) 0.4 min(c, 0.14) h);
+  --brand-text: oklch(from var(--accent) 0.42 min(c, 0.14) h);
+  --focus: var(--brand);
+  --wash: color-mix(in oklch, var(--brand) 8%, var(--bg-subtle));
+  --wash-strong: color-mix(in oklch, var(--brand) 15%, var(--bg-subtle));
+}
+
 /* Tailwind names for the tokens, so components never spell out a raw variable or color. */
 @theme inline {
   --color-*: initial;

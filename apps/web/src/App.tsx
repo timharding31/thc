@@ -6,6 +6,7 @@ import { Palette } from "./components/Palette"
 import { Shell } from "./components/Shell"
 import { ApiError } from "./lib/api"
 import { useAppEvents, useStored } from "./lib/hooks"
+import { AgentPage } from "./pages/AgentPage"
 import { DemoPage } from "./pages/DemoPage"
 import { HomePage } from "./pages/HomePage"
 import { InboxPage } from "./pages/InboxPage"
@@ -65,6 +66,7 @@ function Main() {
         <Route element={<Shell onSearch={search} />}>
           <Route index element={<HomePage onSearch={search} />} />
           <Route path="t/:id" element={<KeyedThread />} />
+          <Route path="agents/:id" element={<KeyedAgent />} />
           <Route path="inbox" element={<InboxPage />} />
           <Route path="jobs" element={<JobsPage />} />
           <Route path="memory" element={<MemoryPage />} />
@@ -84,4 +86,9 @@ function Main() {
 function KeyedThread() {
   const { id = "" } = useParams()
   return <ThreadPage key={id} id={id} />
+}
+
+function KeyedAgent() {
+  const { id = "" } = useParams()
+  return <AgentPage key={id} id={id} />
 }

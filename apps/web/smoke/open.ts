@@ -13,7 +13,7 @@ import { createHermes, type HermesRun, type HermesSession } from "../../api/src/
 import { createPush } from "../../api/src/push"
 
 const PERSONA: Persona = {
-  id: "general", name: "Hermes", role: "General help", avatar: "/avatars/hermes-blue.webp", systemPrompt: "", defaultAssumptions: [], starters: [],
+  id: "general", name: "Hermes", role: "General help", look: { color: "#2f62d9", headwear: { item: "wings" }, clothing: { item: "cape" }, prop: { item: "quill" } }, systemPrompt: "", defaultAssumptions: [], starters: [],
 }
 
 export function session(id: string, over: Partial<HermesSession> = {}): HermesSession {

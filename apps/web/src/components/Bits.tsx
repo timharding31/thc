@@ -1,9 +1,14 @@
 import type { ReactNode } from "react"
 import { usePersona } from "../lib/hooks"
+import { Cat } from "./cat/Cat"
 
 export function Avatar({ personaId, className = "size-8" }: { personaId: string | null | undefined; className?: string }) {
   const persona = usePersona(personaId)
-  return persona ? <img src={persona.avatar} alt="" className={`shrink-0 rounded-full ${className}`} /> : <span className={`shrink-0 rounded-full bg-raised ${className}`} />
+  return (
+    <span style={{ backgroundColor: persona?.look.color }} className={`block shrink-0 overflow-hidden rounded-full bg-raised ${className}`}>
+      {persona && <Cat still look={persona.look} mood="portrait" viewBox="26 6 348 348" className="size-full" />}
+    </span>
+  )
 }
 
 export function SectionTitle({ children }: { children: ReactNode }) {

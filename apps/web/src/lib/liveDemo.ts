@@ -1,13 +1,14 @@
 import { CANVAS_TOOL, encodeMessage, foldTranscript, RENDER_TOOL, type TranscriptRow } from "@thc/gen-ui/protocol"
+import { COSTUMES } from "../components/cat/costumes"
 import type { Persona, Thread } from "./api"
 import { reduceLive, startLive, type RunEvent } from "./transcript"
 
 /** The script of the live demo. Everything on its screen follows from one clock, in ms, so a pause can stop it anywhere. */
 
 export const DEMO_PERSONAS: Persona[] = [
-  { id: "hermes", name: "Hermes", role: "General coordinator", avatar: "/avatars/hermes-blue.webp", defaultAssumptions: [], starters: [] },
-  { id: "meals", name: "Meals", role: "Meal plans and recipes", avatar: "/avatars/cooking-red.webp", defaultAssumptions: [], starters: [] },
-  { id: "code", name: "Code", role: "Repos, specs and PRs", avatar: "/avatars/coding-mint-green.webp", defaultAssumptions: [], starters: [] },
+  { id: "hermes", name: "Hermes", role: "General coordinator", look: COSTUMES[0].look, defaultAssumptions: [], starters: [] },
+  { id: "meals", name: "Meals", role: "Meal plans and recipes", look: COSTUMES[1].look, defaultAssumptions: [], starters: [] },
+  { id: "code", name: "Code", role: "Repos, specs and PRs", look: COSTUMES[2].look, defaultAssumptions: [], starters: [] },
 ]
 export const DEMO_AGENT = DEMO_PERSONAS[1]
 
