@@ -1,0 +1,677 @@
+/*
+ * The cat's rig. A mood or a prop animates the numbers below, and the parts in Cat.tsx place themselves from them.
+ * Because the numbers are registered, a change of mood also blends from one expression to the next.
+ * Lengths are in units of his 400 x 400 canvas.
+ */
+@property --lid { syntax: "<number>"; inherits: true; initial-value: 0; } /* 1 is shut */
+@property --blink { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --gaze-x { syntax: "<number>"; inherits: true; initial-value: 0; } /* -1 is the left edge, 1 is the right one */
+@property --gaze-y { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --pupil { syntax: "<number>"; inherits: true; initial-value: 1; } /* 0.4 is a slit, 2 is fully round */
+@property --mouth { syntax: "<number>"; inherits: true; initial-value: 0; } /* 1 is a scream */
+@property --wide { syntax: "<number>"; inherits: true; initial-value: 0; } /* 0 is his usual stare, 1 is wide awake */
+@property --smile { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --pitch { syntax: "<number>"; inherits: true; initial-value: 0; } /* the face, in units down: he looks up at -10 */
+@property --tongue { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --ears { syntax: "<number>"; inherits: true; initial-value: 0; } /* -1 is flat, 1 is alert */
+@property --turn { syntax: "<number>"; inherits: true; initial-value: 0; } /* the head, from -1 to 1 */
+@property --tilt { syntax: "<number>"; inherits: true; initial-value: 0; } /* the head, in degrees */
+@property --nod { syntax: "<number>"; inherits: true; initial-value: 0; } /* the head, in units down */
+@property --bounce { syntax: "<number>"; inherits: true; initial-value: 0; } /* the body, in units down */
+@property --lx { syntax: "<number>"; inherits: true; initial-value: 138; } /* where the paws are, and their turn in degrees */
+@property --ly { syntax: "<number>"; inherits: true; initial-value: 386; }
+@property --la { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --rx { syntax: "<number>"; inherits: true; initial-value: 262; }
+@property --ry { syntax: "<number>"; inherits: true; initial-value: 386; }
+@property --ra { syntax: "<number>"; inherits: true; initial-value: 0; }
+
+/* Hides him below the edge that he sits on, and lets him rise past the top. */
+[data-cat-stage] {
+  clip-path: inset(-60px -4px 0);
+}
+/* A thrown card squashes him against his seat. */
+[data-cat-stage] > * {
+  transform-origin: bottom;
+}
+
+[data-cat] {
+  transition:
+    --lid 400ms, --wide 250ms, --smile 250ms, --pitch 400ms, --gaze-x 300ms, --gaze-y 300ms, --pupil 300ms, --mouth 200ms, --tongue 300ms, --ears 300ms,
+    --turn 400ms, --tilt 400ms, --nod 500ms, --lx 400ms, --ly 400ms, --la 400ms, --rx 400ms, --ry 400ms, --ra 400ms;
+}
+[data-cat] [data-part] {
+  transform-box: view-box;
+  transform-origin: 0 0;
+}
+
+/* Parts */
+[data-cat] [data-part="body"] {
+  transform: translateY(calc(var(--bounce) * 1px));
+}
+[data-cat] [data-part="head"] {
+  transform-origin: 224px 320px;
+  transform: translate(calc(var(--turn) * 5px), calc(var(--nod) * 1px)) rotate(calc(var(--tilt) * 1deg));
+}
+/* A knot or a clasp rests on his ruff, so it sinks when his head does. */
+[data-cat] [data-part="on-ruff"] {
+  transform: translateY(calc(max(0, var(--nod)) * 0.9px));
+}
+/* Everything in his face is on the 1024 canvas of the art. */
+[data-cat] [data-part="face"] {
+  transform: translate(calc(var(--turn) * 14px), calc(var(--pitch) * 2.56px));
+}
+[data-cat] [data-part="glasses"] {
+  transform: translate(calc(var(--turn) * 5.5px), calc(var(--pitch) * 1px));
+}
+[data-cat] :is([data-part="gaze"], [data-part="shine"]) {
+  transform: translate(calc(var(--gaze-x) * 11px), calc(var(--gaze-y) * 10px));
+}
+[data-cat] [data-part="pupil"] {
+  transform: scale(clamp(0.8, var(--pupil), 1.25));
+}
+[data-cat] [data-part="rest"] {
+  opacity: clamp(0, 5.5 - var(--wide) * 10, 1);
+}
+[data-cat] [data-part="wide"] {
+  opacity: clamp(0, var(--wide) * 10 - 4.5, 1);
+}
+[data-cat] [data-part="lid"] {
+  transform: translateY(calc(max(var(--lid), var(--blink)) * 100px - 6px));
+}
+[data-cat] [data-part="shine"] {
+  opacity: clamp(0, 4 - max(var(--lid), var(--blink)) * 10, 1);
+}
+/* Almost shut eyes turn into two slits. */
+[data-cat] [data-part="open"] {
+  opacity: clamp(0, (0.95 - max(var(--lid), var(--blink))) * 20, 1);
+}
+[data-cat] [data-part="shut"] {
+  opacity: clamp(0, (max(var(--lid), var(--blink)) - 0.88) * 20, 1);
+}
+[data-cat] [data-part="shout"] {
+  transform-origin: 625px 572px;
+  transform: scale(calc(0.6 + var(--mouth) * 0.4), var(--mouth));
+  opacity: clamp(0, var(--mouth) * 12, 1);
+}
+[data-cat] [data-part="smile"] {
+  opacity: min(clamp(0, var(--smile) * 10 - 4.5, 1), clamp(0, 1.5 - var(--mouth) * 10, 1));
+}
+[data-cat] [data-part="frown"] {
+  opacity: min(clamp(0, 5.5 - var(--smile) * 10, 1), clamp(0, 1.5 - var(--mouth) * 10, 1));
+}
+[data-cat] [data-part="tongue"] {
+  transform-origin: 626px 578px;
+  transform: scaleY(var(--tongue));
+}
+/* Ears turn in when he is alert, and out to the sides when he sleeps. */
+[data-cat] :is([data-part="ear-L"], [data-part="ear-R"], [data-part="tuft-L"], [data-part="tuft-R"]) {
+  --out: calc(max(0, -1 * var(--ears)) * 24 - max(0, var(--ears)) * 7);
+}
+[data-cat] [data-part="ear-L"] {
+  transform-origin: 372px 330px;
+  transform: rotate(calc(var(--out) * -1deg));
+}
+[data-cat] [data-part="ear-R"] {
+  transform-origin: 706px 300px;
+  transform: rotate(calc(var(--out) * 1deg));
+}
+[data-cat] [data-part="tuft-L"] {
+  transform-origin: 372px 330px;
+  transform: rotate(calc(var(--out) * -0.6deg));
+}
+[data-cat] [data-part="tuft-R"] {
+  transform-origin: 706px 300px;
+  transform: rotate(calc(var(--out) * 0.6deg));
+}
+/* The leg turns and stretches from the shoulder to the paw. The shoulder follows a paw that crosses his chest. */
+[data-cat] [data-part="leg-left"] {
+  --from: calc(112 + max(0, var(--lx) - 112) * 0.35);
+  transform: translate(calc(var(--from) * 1px), 336px) rotate(atan2(var(--from) - var(--lx), var(--ly) - 336)) scaleY(calc(hypot(var(--from) - var(--lx), var(--ly) - 336) / 66));
+}
+[data-cat] [data-part="leg-right"] {
+  --from: calc(300 - max(0, 300 - var(--rx)) * 0.35);
+  transform: translate(calc(var(--from) * 1px), 336px) rotate(atan2(var(--from) - var(--rx), var(--ry) - 336)) scaleY(calc(hypot(var(--from) - var(--rx), var(--ry) - 336) / 66));
+}
+[data-cat] [data-part="paw-left"] {
+  transform: translate(calc(var(--lx) * 1px), calc(var(--ly) * 1px));
+}
+[data-cat] [data-part="paw-right"] {
+  transform: translate(calc(var(--rx) * 1px), calc(var(--ry) * 1px));
+}
+[data-cat] [data-part="held-left"] {
+  transform: rotate(calc(var(--la) * 1deg));
+}
+[data-cat] [data-part="held-right"] {
+  transform: rotate(calc(var(--ra) * 1deg));
+}
+[data-cat] :is([data-part="snore"], [data-part="glint"], [data-part="whoosh"], [data-part="ball"], [data-part="splash"], [data-part="glyphs"]) {
+  opacity: 0;
+}
+
+/* Always moving */
+[data-cat] [data-part="cat"] {
+  transform-origin: 200px 400px;
+  transition: transform 500ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  animation: cat-breathe 3.8s ease-in-out infinite;
+}
+[data-cat] [data-part="twitch-L"] {
+  transform-origin: 372px 330px;
+  animation: cat-twitch 4.3s infinite;
+}
+[data-cat] [data-part="twitch-R"] {
+  transform-origin: 706px 300px;
+  animation: cat-twitch 6.1s 1.7s infinite;
+}
+[data-cat] [data-part="eyes"] {
+  animation: cat-blink 5.2s infinite;
+}
+[data-cat] [data-part="wing"] {
+  transform-origin: 352px 370px;
+}
+[data-cat] [data-part="puff"] {
+  transform-origin: 530px 300px;
+}
+/* Moods */
+[data-cat][data-mood="idle"] {
+  --lid: 1;
+  --smile: 1;
+  --nod: 29;
+  --pitch: 5;
+  --tilt: -4;
+  --ears: -1;
+  animation: cat-nap 11s ease-in-out infinite;
+}
+[data-mood="idle"] [data-part="cat"] {
+  animation-duration: 5.6s;
+}
+[data-mood="idle"] [data-part="eyes"] {
+  animation: none;
+}
+[data-mood="idle"] [data-part="snore"] {
+  transform-origin: 336px 96px;
+  animation: cat-snore 5.6s infinite;
+}
+[data-mood="idle"] [data-part="glasses"] {
+  transform: translateY(15px);
+}
+[data-cat][data-mood="needs"] {
+  --wide: 1;
+  --smile: 1;
+  --pupil: 1.12;
+  --pitch: -10;
+  --mouth: 1;
+  --tilt: 5;
+  animation: cat-meow 5s infinite;
+}
+[data-mood="gone"] [data-part="cat"] {
+  transform: translateY(420px);
+  visibility: hidden;
+  animation: none;
+  transition: transform 500ms cubic-bezier(0.2, 0.9, 0.25, 1), visibility 0s 500ms;
+}
+/* In the editor, each new item drops onto him. */
+[data-dressing] [data-don] {
+  transform-box: view-box;
+  transform-origin: 200px 340px;
+  animation: cat-don-chest 380ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+[data-dressing] :is([data-don="headwear"], [data-don="eyewear"]) {
+  animation: cat-don-head 460ms cubic-bezier(0.4, 0, 0.7, 1);
+}
+
+/* Clothes that move while he works */
+[data-mood="working"] [data-part="wing"] {
+  animation: cat-flap 520ms ease-in-out infinite alternate;
+}
+[data-mood="working"] [data-part="puff"] {
+  animation: cat-puff 900ms ease-in-out infinite;
+}
+[data-mood="working"] [data-part="glint"] {
+  animation: cat-glint 2.4s linear infinite;
+}
+[data-mood="working"] [data-part="lamp"] {
+  animation: cat-lamp 1.6s steps(2) infinite;
+}
+
+/* He likes his work. Without a prop, he kneads. */
+[data-cat][data-mood="working"] {
+  --wide: 1;
+  --smile: 1;
+  --pupil: 1.1;
+  --pitch: 6;
+  --ears: 0.6;
+  animation: cat-knead 1.6s ease-in-out infinite;
+}
+
+/* Props */
+[data-cat][data-prop="bowl"] {
+  --tongue: 1;
+  --gaze-y: 0.9;
+  --lx: 122;
+  --ly: 352;
+  --rx: 214;
+  --ry: 304;
+  animation: cat-stir 900ms linear infinite;
+}
+[data-prop="bowl"] [data-part="splash"] {
+  animation: cat-splash 900ms ease-out infinite;
+}
+[data-prop="bowl"] [data-part="batter"] {
+  animation: cat-batter 900ms ease-in-out infinite;
+}
+
+[data-cat][data-prop="keyboard"] {
+  --gaze-y: 0.4;
+  --lx: 152;
+  --ly: 362;
+  --rx: 248;
+  --ry: 362;
+  animation: cat-type 2.4s infinite;
+}
+[data-prop="keyboard"] [data-part="glyphs"] {
+  animation: cat-glyphs 1.2s ease-out infinite;
+}
+
+[data-cat][data-prop="quill"] {
+  --gaze-y: 0.9;
+  --lx: 108;
+  --ly: 344;
+  --rx: 200;
+  --ry: 340;
+  animation: cat-write 4.8s linear infinite;
+}
+[data-prop="quill"] [data-part="ink"] path {
+  stroke-dasharray: 100 200;
+  animation: cat-ink 4.8s linear infinite;
+}
+[data-prop="quill"] [data-part="ink"] path + path {
+  animation-name: cat-ink-2;
+}
+
+[data-cat][data-prop="club"] {
+  --lx: 192;
+  --ly: 340;
+  --rx: 206;
+  --ry: 350;
+  animation: cat-swing 4.4s infinite;
+}
+[data-prop="club"] [data-part="whoosh"] {
+  animation: cat-whoosh 4.4s infinite;
+}
+[data-prop="club"] [data-part="ball"] {
+  animation: cat-ball 4.4s infinite;
+}
+
+[data-cat][data-prop="bulb"] {
+  --lx: 84;
+  --ly: 286;
+  --gaze-x: -1;
+  --turn: -0.8;
+  --pupil: 1.6;
+  animation: cat-screw 4s infinite;
+}
+[data-prop="bulb"] :is([data-part="glow"], [data-part="lit"]) {
+  animation: cat-light 4s infinite;
+}
+[data-prop="bulb"] [data-part="glow"] {
+  opacity: 0.35;
+  animation-name: cat-glow;
+}
+
+[data-cat][data-prop="decks"] {
+  --lid: 1;
+  --lx: 120;
+  --ly: 366;
+  --rx: 270;
+  --ry: 372;
+  animation: cat-scratch 1.92s ease-in-out infinite;
+}
+[data-prop="decks"] [data-part="record"] {
+  transform-origin: 156px 382px;
+  animation: cat-record 480ms linear infinite;
+}
+[data-prop="decks"] [data-part="note-1"] {
+  animation: cat-note 1.92s infinite;
+}
+[data-prop="decks"] [data-part="note-2"] {
+  animation: cat-note 1.92s 960ms infinite backwards;
+}
+
+[data-cat][data-prop="football"] {
+  --rx: 330;
+  --ry: 320;
+  --pupil: 1.7;
+  --gaze-x: 1;
+  --turn: 0.7;
+  animation: cat-catch 1.7s infinite;
+}
+[data-prop="football"] [data-part="toss"] {
+  transform: translate(332px, 296px) rotate(-20deg);
+  animation: cat-toss 1.7s infinite;
+}
+
+[data-cat][data-prop="plane"] {
+  --pupil: 1.7;
+  --ears: 0.6;
+  animation: cat-watch 3.6s linear infinite;
+}
+[data-prop="plane"] [data-part="orbit-front"] {
+  transform: translate(330px, 120px) rotate(-20deg);
+  animation: cat-orbit-front 3.6s linear infinite;
+}
+[data-prop="plane"] [data-part="orbit-back"] {
+  opacity: 0;
+  animation: cat-orbit-back 3.6s linear infinite;
+}
+
+[data-cat][data-prop="wine"] {
+  --rx: 312;
+  --ry: 326;
+  --gaze-x: 0.9;
+  --gaze-y: 0.5;
+  --turn: 0.5;
+  animation: cat-swirl 6s infinite;
+}
+[data-prop="wine"] [data-part="wine"] {
+  transform-origin: 0 -36px;
+  animation: cat-slosh 700ms ease-in-out infinite alternate;
+}
+
+[data-cat][data-prop="bag"] {
+  --lx: 118;
+  --ly: 344;
+  --rx: 282;
+  --ry: 344;
+  --gaze-y: 1;
+  --pupil: 1.8;
+  --ears: 0.6;
+  animation: cat-rummage 2.8s infinite;
+}
+[data-prop="bag"] [data-part="bag"] {
+  transform-origin: 200px 420px;
+  animation: cat-rustle 2.8s infinite;
+}
+
+[data-cat][data-prop="yarn"] {
+  --pupil: 2;
+  --gaze-y: 1;
+  --ears: 0.8;
+  --lx: 110;
+  --ly: 368;
+  --rx: 290;
+  --ry: 368;
+  animation: cat-bat 1.8s ease-in-out infinite;
+}
+[data-prop="yarn"] [data-part="yarn"] {
+  transform: translate(200px, 362px);
+  animation: cat-roll 1.8s ease-in-out infinite;
+}
+[data-prop="yarn"] [data-part="yarn-spin"] {
+  animation: cat-spin 1.8s ease-in-out infinite;
+}
+
+/* One scream, on request. It comes after the moods and props to win over them. */
+[data-cat][data-scream] {
+  animation: cat-scream 1.5s;
+}
+
+/* A picture of him in a list stays still. This comes last to win over the rules above. */
+[data-cat][data-still],
+[data-cat][data-still] * {
+  animation: none !important;
+}
+
+@keyframes cat-don-chest {
+  from { transform: scale(0.82); }
+}
+@keyframes cat-don-head {
+  0% { transform: translateY(-150px) rotate(-14deg); }
+  60% { transform: translateY(7px); }
+  80% { transform: translateY(-9px); }
+}
+@keyframes cat-breathe {
+  50% { transform: scale(1.008, 1.018); }
+}
+@keyframes cat-twitch {
+  0%, 88%, 92%, 96%, 100% { transform: none; }
+  90%, 94% { transform: rotate(-9deg); }
+}
+@keyframes cat-blink {
+  0%, 94%, 100% { --blink: 0; }
+  96.5%, 97.5% { --blink: 1; }
+}
+/* He opens one sliver of an eye to check on you, and goes back to sleep. */
+@keyframes cat-nap {
+  0%, 62%, 82%, 100% { --lid: 1; --nod: 29; }
+  30% { --nod: 33; }
+  67%, 76% { --lid: 0.62; --nod: 26; }
+}
+@keyframes cat-snore {
+  0%, 10% { opacity: 0; transform: translate(-30px, 40px) scale(0.3); }
+  35% { opacity: 0.7; }
+  80%, 100% { opacity: 0; transform: translate(14px, -34px) scale(1); }
+}
+/* He looks up at you, asks twice, and then screams. */
+@keyframes cat-meow {
+  0%, 5%, 16%, 21%, 32%, 78%, 100% { --mouth: 0; --nod: 0; --tilt: 3; --ears: 0.3; --pitch: -8; }
+  10% { --mouth: 0.45; --nod: -3; --tilt: 0; --pitch: -10; }
+  26% { --mouth: 0.55; --nod: -3; --tilt: 6; --pitch: -11; }
+  37% { --mouth: 0; --nod: 6; --pitch: -3; --ears: 0; }
+  43%, 68% { --mouth: 1; --nod: -4; --pitch: -11; --ears: -0.25; }
+  43%, 53%, 63% { --tilt: 5; --mouth: 1; }
+  48%, 58%, 68% { --tilt: 7; --mouth: 0.9; }
+}
+@keyframes cat-scream {
+  0%, 100% { --smile: 1; }
+  12% { --mouth: 0; --nod: 7; --wide: 1; --pupil: 1.2; --pitch: 0; }
+  26%, 76% { --mouth: 1; --nod: -4; --wide: 1; --pupil: 1.12; --pitch: -11; --ears: -0.25; }
+  26%, 46%, 66% { --tilt: 4; --mouth: 1; }
+  36%, 56%, 76% { --tilt: 7; --mouth: 0.9; }
+}
+@keyframes cat-flap {
+  from { transform: rotate(-15deg); }
+  to { transform: rotate(18deg) scaleY(0.9); }
+}
+@keyframes cat-puff {
+  0%, 100% { transform: skewX(-5deg) scaleY(0.94); }
+  25%, 75% { transform: scaleY(1.07); }
+  50% { transform: skewX(5deg) scaleY(0.94); }
+}
+@keyframes cat-glint {
+  0%, 30% { opacity: 0; transform: translateX(-26px); }
+  40%, 60% { opacity: 0.7; }
+  75%, 100% { opacity: 0; transform: translateX(26px); }
+}
+@keyframes cat-lamp {
+  to { opacity: 0.1; }
+}
+@keyframes cat-knead {
+  0%, 100% { --lx: 144; --ly: 366; --rx: 258; --ry: 390; --tilt: -2; }
+  50% { --lx: 142; --ly: 390; --rx: 256; --ry: 366; --tilt: 2; }
+}
+@keyframes cat-stir {
+  0%, 100% { --rx: 244; --ry: 306; --ra: -10; --gaze-x: 0.6; --tilt: 1.5; }
+  12.5% { --rx: 235; --ry: 312; --ra: -4; }
+  25% { --rx: 214; --ry: 315; --ra: 3; --gaze-x: 0; }
+  37.5% { --rx: 193; --ry: 312; --ra: 9; }
+  50% { --rx: 184; --ry: 306; --ra: 12; --gaze-x: -0.6; --tilt: -1.5; }
+  62.5% { --rx: 193; --ry: 300; --ra: 8; }
+  75% { --rx: 214; --ry: 297; --ra: 0; --gaze-x: 0; }
+  87.5% { --rx: 235; --ry: 300; --ra: -8; }
+}
+@keyframes cat-splash {
+  0% { opacity: 0; transform: translateY(20px); }
+  30% { opacity: 1; }
+  70%, 100% { opacity: 0; transform: translateY(-26px); }
+}
+@keyframes cat-batter {
+  50% { transform: translateX(14px); }
+}
+/* Fast typing, then a look up at you, then more typing. */
+@keyframes cat-type {
+  0%, 12%, 24%, 36%, 48%, 60%, 100% { --ly: 350; --ry: 368; }
+  6%, 18%, 30%, 42%, 54% { --ly: 368; --ry: 350; }
+  0% { --lx: 140; --rx: 240; --gaze-x: -0.7; --turn: -0.2; }
+  20% { --lx: 166; --rx: 266; }
+  40% { --lx: 144; --rx: 234; --gaze-x: 0.7; --turn: 0.2; }
+  56% { --lx: 160; --rx: 256; --gaze-x: 0; --gaze-y: 0.4; }
+  66%, 80% { --ly: 366; --ry: 366; --gaze-x: 0; --gaze-y: 0; }
+  90% { --ly: 366; --ry: 340; }
+  94% { --ry: 370; --nod: 4; }
+}
+@keyframes cat-glyphs {
+  0% { opacity: 0; transform: translateY(14px); }
+  30% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateY(-34px); }
+}
+/* The nib is 26 units below the paw and 14 to its left. It keeps to the ends of the two lines of ink. */
+@keyframes cat-write {
+  0%, 100% { --rx: 144; --ry: 330; --gaze-x: -0.7; }
+  6%, 18%, 30% { --ra: -5; }
+  12%, 24%, 36% { --ra: 5; }
+  40% { --rx: 256; --ry: 330; --gaze-x: 0.7; }
+  46% { --rx: 144; --ry: 350; --gaze-x: -0.7; }
+  52%, 64%, 76% { --ra: -5; }
+  58%, 70% { --ra: 5; }
+  80% { --rx: 240; --ry: 350; --gaze-x: 0.6; --gaze-y: 0.9; }
+  86%, 94% { --rx: 236; --ry: 322; --gaze-y: -0.8; --gaze-x: 0.4; }
+}
+@keyframes cat-ink {
+  0% { stroke-dashoffset: 100; }
+  40%, 92% { stroke-dashoffset: 0; opacity: 1; }
+  98%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes cat-ink-2 {
+  0%, 46% { stroke-dashoffset: 100; opacity: 1; }
+  80%, 92% { stroke-dashoffset: 0; opacity: 1; }
+  98%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+/* He lines it up, hits it, watches it fly, and is pleased with himself. */
+@keyframes cat-swing {
+  0%, 100% { --lx: 192; --ly: 340; --rx: 206; --ry: 350; --ra: 0; --turn: 0; --tilt: 0; --gaze-x: 0; --gaze-y: 1; --pupil: 0.8; }
+  5%, 13% { --ra: 9; }
+  9%, 17% { --ra: -4; --gaze-x: 0; --gaze-y: 1; --pupil: 0.8; }
+  34%, 39% { --lx: 118; --ly: 292; --rx: 132; --ry: 302; --ra: 146; --turn: -0.5; --tilt: -4; --gaze-y: 1; --gaze-x: 0.3; animation-timing-function: ease-in; }
+  44% { --lx: 192; --ly: 346; --rx: 206; --ry: 354; --ra: 0; --turn: 0; --tilt: 0; animation-timing-function: linear; }
+  49% { --lx: 262; --ly: 304; --rx: 276; --ry: 296; --ra: -132; --turn: 0.7; --tilt: 5; --gaze-x: 1; --gaze-y: -0.6; --pupil: 1.8; }
+  54%, 68% { --lx: 266; --ly: 300; --rx: 280; --ry: 290; --ra: -146; --turn: 0.8; --tilt: 6; --gaze-x: 1; --gaze-y: -1; --pupil: 1.8; }
+  76%, 88% { --lx: 260; --ly: 306; --rx: 274; --ry: 298; --ra: -142; --turn: 0; --tilt: 0; --gaze-x: 0; --gaze-y: 0; --pupil: 1; }
+}
+@keyframes cat-whoosh {
+  0%, 41%, 56%, 100% { opacity: 0; }
+  46% { opacity: 0.45; }
+}
+@keyframes cat-ball {
+  0%, 43% { opacity: 1; transform: translate(222px, 394px); }
+  44% { opacity: 1; transform: translate(222px, 394px); animation-timing-function: cubic-bezier(0.1, 0.6, 0.4, 1); }
+  60% { opacity: 1; transform: translate(384px, 26px) scale(0.45); }
+  63%, 92% { opacity: 0; transform: translate(390px, 20px) scale(0.4); }
+  93% { opacity: 0; transform: translate(222px, 394px); }
+}
+@keyframes cat-screw {
+  0%, 16%, 32%, 100% { --la: -12; --pupil: 1.4; --ears: 0; }
+  8%, 24%, 40% { --la: 16; }
+  46% { --la: 0; --pupil: 1.4; --ears: 0; --nod: 0; }
+  50%, 84% { --la: 0; --pupil: 0.5; --ears: 0.8; --nod: -6; }
+}
+@keyframes cat-light {
+  0%, 38%, 42%, 46%, 92%, 100% { opacity: 0; }
+  40%, 44%, 48%, 88% { opacity: 1; }
+}
+@keyframes cat-glow {
+  0%, 38%, 42%, 46%, 92%, 100% { opacity: 0; }
+  40%, 44%, 48%, 88% { opacity: 0.35; }
+}
+@keyframes cat-scratch {
+  0%, 25%, 50%, 75%, 100% { --nod: 9; --bounce: 3; }
+  12.5%, 37.5%, 62.5%, 87.5% { --nod: -3; --bounce: 0; }
+  0%, 100% { --lx: 112; --ly: 372; --tilt: -5; --rx: 268; --ry: 376; }
+  12.5% { --lx: 146; --ly: 364; }
+  25% { --lx: 112; --ly: 372; }
+  37.5% { --lx: 146; --ly: 364; }
+  50% { --lx: 112; --ly: 372; --tilt: 5; --rx: 296; --ry: 366; }
+  75% { --lx: 150; --ly: 362; }
+}
+@keyframes cat-record {
+  50% { transform: rotate(8deg) scaleX(-0.6); }
+  50.1% { transform: rotate(-8deg) scaleX(0.6); }
+}
+@keyframes cat-note {
+  0% { opacity: 0; transform: translateY(30px) rotate(-8deg); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-60px) rotate(10deg); }
+}
+@keyframes cat-catch {
+  0%, 100% { --rx: 332; --ry: 340; --gaze-y: 0.7; --nod: 3; }
+  12% { --ry: 296; --gaze-y: 0.2; }
+  30%, 45% { --ry: 318; --gaze-y: -1; --nod: -7; --tilt: 4; }
+  80% { --ry: 312; --gaze-y: 0.1; }
+}
+@keyframes cat-toss {
+  0%, 100% { transform: translate(332px, 308px) rotate(-20deg); }
+  12% { transform: translate(332px, 262px) rotate(-10deg); animation-timing-function: cubic-bezier(0.1, 0.7, 0.4, 1); }
+  42% { transform: translate(336px, 60px) rotate(170deg); animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4); }
+  80% { transform: translate(332px, 276px) rotate(340deg); }
+}
+/* The plane passes behind his head in the second half, so a second copy flies there. */
+@keyframes cat-watch {
+  0%, 100% { --gaze-x: -1; --gaze-y: 0; --turn: -1; --tilt: -3; }
+  12.5% { --gaze-x: -0.7; --gaze-y: 0.7; }
+  25% { --gaze-x: 0; --gaze-y: 1; --turn: 0; --tilt: 0; }
+  37.5% { --gaze-x: 0.7; --gaze-y: 0.7; }
+  50% { --gaze-x: 1; --gaze-y: 0; --turn: 1; --tilt: 3; }
+  62.5% { --gaze-x: 0.8; --gaze-y: -0.8; }
+  75% { --gaze-x: 0; --gaze-y: -1; --turn: 0; --tilt: 0; }
+  87.5% { --gaze-x: -0.8; --gaze-y: -0.8; }
+}
+@keyframes cat-orbit-front {
+  0% { opacity: 1; transform: translate(20px, 150px) rotate(70deg) scale(0.9); }
+  12.5% { transform: translate(80px, 262px) rotate(35deg) scale(1.15); }
+  25% { transform: translate(200px, 304px) rotate(2deg) scale(1.3); }
+  37.5% { transform: translate(320px, 262px) rotate(-35deg) scale(1.15); }
+  50% { opacity: 1; transform: translate(380px, 150px) rotate(-80deg) scale(0.9); }
+  50.1%, 99.9% { opacity: 0; }
+}
+@keyframes cat-orbit-back {
+  0%, 49.9% { opacity: 0; }
+  50% { opacity: 1; transform: translate(380px, 150px) rotate(-100deg) scale(0.9, -0.9); }
+  62.5% { transform: translate(320px, 50px) rotate(-150deg) scale(0.75, -0.75); }
+  75% { transform: translate(200px, 14px) rotate(-180deg) scale(0.65, -0.65); }
+  87.5% { transform: translate(80px, 50px) rotate(-215deg) scale(0.75, -0.75); }
+  100% { opacity: 1; transform: translate(20px, 150px) rotate(-260deg) scale(0.9, -0.9); }
+}
+/* He swirls it, holds it up, and takes a sip. */
+@keyframes cat-swirl {
+  0%, 12%, 24%, 36%, 100% { --rx: 304; --ry: 326; --ra: -7; }
+  6%, 18%, 30%, 42% { --rx: 320; --ry: 322; --ra: 7; }
+  50% { --rx: 312; --ry: 316; --ra: 0; --turn: 0.5; --gaze-x: 0.9; --gaze-y: 0.5; --nod: 0; }
+  62%, 74% { --rx: 258; --ry: 282; --ra: -52; --lid: 1; --turn: 0; --gaze-x: 0; --nod: -7; }
+  84%, 92% { --rx: 310; --ry: 326; --ra: 0; --tongue: 0.8; --turn: 0.2; --gaze-x: 0; --gaze-y: 0; }
+}
+@keyframes cat-slosh {
+  from { transform: rotate(-9deg); }
+  to { transform: rotate(9deg); }
+}
+@keyframes cat-rummage {
+  0%, 60%, 100% { --nod: 8; --tilt: 0; --gaze-x: 0; }
+  10%, 30% { --nod: 20; --tilt: -6; --gaze-x: -0.6; --lx: 130; --ly: 350; }
+  20%, 40% { --nod: 20; --tilt: 6; --gaze-x: 0.6; --rx: 270; --ry: 350; }
+  72%, 90% { --nod: -6; --gaze-y: 0; --mouth: 0.25; }
+}
+@keyframes cat-rustle {
+  0%, 50%, 100% { transform: none; }
+  10%, 30% { transform: rotate(-3deg); }
+  20%, 40% { transform: rotate(3deg); }
+}
+@keyframes cat-bat {
+  0%, 100% { --lx: 134; --ly: 348; --la: 10; --rx: 296; --ry: 372; --gaze-x: -0.8; --turn: -0.5; --tilt: -4; }
+  50% { --lx: 104; --ly: 372; --rx: 266; --ry: 348; --gaze-x: 0.8; --turn: 0.5; --tilt: 4; }
+}
+@keyframes cat-roll {
+  0%, 100% { transform: translate(172px, 364px); }
+  50% { transform: translate(230px, 364px); }
+}
+@keyframes cat-spin {
+  0%, 100% { transform: rotate(-60deg); }
+  50% { transform: rotate(60deg); }
+}

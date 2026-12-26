@@ -1,12 +1,18 @@
+import type { Look } from "@thc/gen-ui/look"
 import type { TranscriptRow } from "@thc/gen-ui/protocol"
 
 export interface Persona {
   id: string
   name: string
   role: string
-  avatar: string
+  look: Look
   defaultAssumptions: string[]
   starters: string[]
+}
+
+/** The parts of an agent that the user edits. */
+export interface PersonaEdit extends Omit<Persona, "id"> {
+  systemPrompt: string
 }
 
 export interface Thread {
@@ -148,6 +154,10 @@ const t = (id: string) => `/threads/${encodeURIComponent(id)}`
 
 export const api = {
   bootstrap: () => request<{ personas: Persona[]; pushKey: string; hermesReachable: boolean; uploads: boolean; complete: boolean }>("GET", "/bootstrap"),
+  persona: (id: string) => request<PersonaEdit>("GET", `/personas/${encodeURIComponent(id)}`),
+  createPersona: (edit: PersonaEdit) => request<{ id: string }>("POST", "/personas", edit),
+  updatePersona: (id: string, edit: PersonaEdit) => request("PUT", `/personas/${encodeURIComponent(id)}`, edit),
+  deletePersona: (id: string) => request("DELETE", `/personas/${encodeURIComponent(id)}`),
   complete: async (body: { text: string; context: ContextMessage[]; personaName?: string }, signal?: AbortSignal) =>
     (await request<{ completion: string }>("POST", "/complete", body, signal)).completion,
   suggestions: async (id: string) => (await request<{ suggestions: string[] }>("GET", `${t(id)}/suggestions`)).suggestions,

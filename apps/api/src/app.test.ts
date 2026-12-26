@@ -8,13 +8,14 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { text } from "node:stream/consumers"
 import { COMPONENT_NAMES } from "@thc/gen-ui/catalog"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { createApp } from "./app"
 import { cleanCompletion, createCompleter, parseSuggestions } from "./complete"
 import { loadPersonas, type Config } from "./config"
 import { openDb, type Db } from "./db"
 import { createHermes, HermesError, type Hermes, type HermesRun, type HermesSession } from "./hermes"
 import { buildInstructions } from "./instructions"
+import { createPersonas } from "./personas"
 import type { Notification } from "./push"
 
 const ME = "me@example.com"
@@ -206,8 +207,46 @@ describe("access", () => {
     const res = await server.app.request("/api/push/test", { method: "POST", headers: { "Tailscale-User-Login": ME } })
     expect(res.status).toBe(403)
   })
-  it("never sends persona prompts to the browser", async () => {
+  it("leaves persona prompts out of bootstrap", async () => {
     expect(await (await call("GET", "/api/bootstrap")).text()).not.toContain("systemPrompt")
+  })
+})
+
+describe("agents", () => {
+  const golf = { name: "Golf", role: "Tee times", look: { color: "#2f6b48", headwear: { item: "flatcap", tint: "#aabbcc" } }, systemPrompt: "Fore", defaultAssumptions: [], starters: [] }
+  const ids = async () => ((await (await call("GET", "/api/bootstrap")).json()) as { personas: { id: string }[] }).personas.map(p => p.id)
+
+  it("creates and edits an agent, and new runs follow the edit", async () => {
+    const { id } = (await (await call("POST", "/api/personas", golf)).json()) as { id: string }
+    expect(await (await call("GET", `/api/personas/${id}`)).json()).toEqual(golf)
+    const { thread } = (await (await call("POST", "/api/threads", { personaId: id })).json()) as { thread: { id: string } }
+    expect((await call("PUT", `/api/personas/${id}`, { ...golf, systemPrompt: "Keep your head down" })).status).toBe(200)
+    await call("POST", `/api/threads/${thread.id}/messages`, { text: "go", clientId: "client-1" })
+    expect(started.at(-1)).toMatchObject({ instructions: expect.stringContaining("Keep your head down") })
+  })
+  it("keeps edits when the server starts again", async () => {
+    await call("PUT", "/api/personas/code", golf)
+    expect(createPersonas(db, loadPersonas()).get("code")).toMatchObject({ id: "code", name: "Golf" })
+  })
+  it("gives a deleted agent's threads to the first one, and keeps the last agent", async () => {
+    const { thread } = (await (await call("POST", "/api/threads", { personaId: "meals" })).json()) as { thread: { id: string } }
+    for (const id of ["meals", "code"]) expect((await call("DELETE", `/api/personas/${id}`)).status).toBe(200)
+    expect(await (await call("GET", `/api/threads/${thread.id}`)).json()).toMatchObject({ thread: { personaId: "hermes" } })
+    expect((await call("DELETE", "/api/personas/hermes")).status).toBe(409)
+    expect(await ids()).toEqual(["hermes"])
+  })
+  it.each([
+    ["an unknown garment", { color: "#2f6b48", headwear: { item: "sombrero" } }],
+    ["a color that is not a color", { color: "red;background:url(x)" }],
+  ])("refuses %s", async (_, look) => {
+    expect((await call("POST", "/api/personas", { ...golf, look })).status).toBe(400)
+  })
+  it("dresses the agents of an older persona file", () => {
+    const file = path.join(dir, "personas.json")
+    writeFileSync(file, JSON.stringify([{ id: "meals", name: "Meals", role: "", avatar: "/avatars/cooking-red.webp" }]))
+    vi.stubEnv("THC_PERSONAS_FILE", file)
+    onTestFinished(() => void vi.unstubAllEnvs())
+    expect(loadPersonas()[0].look.headwear).toEqual({ item: "toque" })
   })
 })
 

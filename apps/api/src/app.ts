@@ -12,7 +12,7 @@ import { secureHeaders } from "hono/secure-headers"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { contextFromMessages, createCompleter, type Completer } from "./complete"
-import type { Config, Persona } from "./config"
+import { personaEdit, type Config, type Persona } from "./config"
 import type { Db } from "./db"
 import { EventBus } from "./events"
 import { HermesError, type Hermes } from "./hermes"
@@ -20,6 +20,7 @@ import { createInbox, verifySignature } from "./inbox"
 import { handleMcp } from "./mcp"
 import { resolveMedia, saveUpload } from "./media"
 import { MEMORY_FILES, MemoryConflict, MemoryInvalid, readMemory, writeMemory, type MemoryTarget } from "./memory"
+import { createPersonas } from "./personas"
 import type { Push } from "./push"
 import { createThreads } from "./threads"
 
@@ -36,7 +37,7 @@ export function createApp({
   config,
   db,
   hermes,
-  personas,
+  personas: seed,
   push,
   completer = createCompleter(config.complete),
   settleMs,
@@ -44,13 +45,15 @@ export function createApp({
   config: Config
   db: Db
   hermes: Hermes
+  /** The agents of a new database. */
   personas: Persona[]
   push: Push
   completer?: Completer
   settleMs?: number
 }) {
   const bus = new EventBus()
-  const threads = createThreads(db, hermes, personas, config.mediaRoots, bus)
+  const personas = createPersonas(db, seed)
+  const threads = createThreads(db, hermes, personas.all, config.mediaRoots, bus)
   const inbox = createInbox(db, hermes, threads, push, bus, settleMs)
   const suggestionCache = new Map<string, string[]>()
   const app = new Hono()
@@ -111,13 +114,33 @@ export function createApp({
 
   api.get("/bootstrap", async c =>
     c.json({
-      personas: personas.map(({ id, name, role, avatar, defaultAssumptions, starters }) => ({ id, name, role, avatar, defaultAssumptions, starters })),
+      personas: personas.all.map(({ id, name, role, look, defaultAssumptions, starters }) => ({ id, name, role, look, defaultAssumptions, starters })),
       pushKey: push.publicKey,
       hermesReachable: await hermes.healthy(),
       uploads: Boolean(config.uploadDir),
       complete: completer.enabled,
     }),
   )
+  api.get("/personas/:id", c => {
+    const { id: _id, model: _model, ...edit } = personas.get(c.req.param("id"))
+    return c.json(edit)
+  })
+  api.post("/personas", async c => {
+    const { id } = personas.create(personaEdit.parse(await c.req.json()))
+    bus.emit({ type: "bootstrap" })
+    return c.json({ id }, 201)
+  })
+  api.put("/personas/:id", async c => {
+    personas.update(c.req.param("id"), personaEdit.parse(await c.req.json()))
+    bus.emit({ type: "bootstrap" })
+    return c.json({ ok: true })
+  })
+  api.delete("/personas/:id", c => {
+    personas.remove(c.req.param("id"))
+    // Its threads now belong to the first agent.
+    for (const type of ["bootstrap", "threads", "inbox"] as const) bus.emit({ type })
+    return c.json({ ok: true })
+  })
   api.get("/models", async c => {
     const { providers, model, provider } = await hermes.models()
     return c.json({

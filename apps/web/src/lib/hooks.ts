@@ -6,6 +6,7 @@ import { reduceLive, startLive, type LiveRun, type RunEvent } from "./transcript
 
 export const keys = {
   bootstrap: ["bootstrap"] as const,
+  persona: (id: string) => ["persona", id] as const,
   threads: ["threads"] as const,
   // Under "threads", so that a change to any thread also refreshes the search results.
   search: (query: string) => ["threads", "search", query] as const,
@@ -59,7 +60,7 @@ export function useAppEvents() {
     const source = new EventSource("/api/events")
     source.addEventListener("ready", () => void client.invalidateQueries())
     source.onmessage = message => {
-      const event = JSON.parse(message.data as string) as { type: "threads" | "inbox" } | { type: "thread"; sessionId: string }
+      const event = JSON.parse(message.data as string) as { type: "threads" | "inbox" | "bootstrap" } | { type: "thread"; sessionId: string }
       void client.invalidateQueries({ queryKey: event.type === "thread" ? keys.thread(event.sessionId) : keys[event.type] })
     }
     return () => source.close()

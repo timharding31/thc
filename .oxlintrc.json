@@ -98,6 +98,14 @@
     },
     {
       "files": [
+        "apps/web/src/components/cat/**"
+      ],
+      "rules": {
+        "shadcn/no-raw-colors": "off"
+      }
+    },
+    {
+      "files": [
         "apps/web/**/*.tsx",
         "packages/gen-ui/**/*.tsx"
       ],

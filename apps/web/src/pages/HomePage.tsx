@@ -1,14 +1,15 @@
 import { useQuery } from "@tanstack/react-query"
 import { Button, Pressable } from "@thc/ui"
-import { FileText, Search } from "lucide-react"
+import { FileText, Plus, Search, Shirt } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 import { Avatar, ErrorNote, SectionTitle } from "../components/Bits"
-import { Cat, type Mood } from "../components/Cat"
+import { Cat, type Mood } from "../components/cat/Cat"
 import { Composer } from "../components/Composer"
 import { NeedsYou, useDecisions } from "../components/NeedsYou"
 import { ThreadStatus } from "../components/Shell"
 import { useStartThread } from "../lib/actions"
+import { accent } from "../lib/accent"
 import { api, type Persona, type Thread } from "../lib/api"
 import { timeAgo, useBootstrap, useInbox, useNow, usePersona, usePrefetchThread, useStored, useThreads } from "../lib/hooks"
 import { morphThread } from "../lib/morph"
@@ -20,6 +21,7 @@ const LIST = "divide-y divide-line rounded-lg border border-line bg-card shadow-
 
 export function HomePage({ onSearch }: { onSearch: () => void }) {
   const now = useNow()
+  const navigate = useNavigate()
   const boot = useBootstrap()
   const threads = useThreads()
   const inbox = useInbox()
@@ -77,7 +79,13 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
           <ErrorNote error={boot.error ?? (boot.data && !boot.data.hermesReachable ? "Hermes is not responding" : null)} />
           <NeedsYou needs={needs} cards={cards} leaving={leaving} onGone={remove} />
           <section>
-            <SectionTitle>Agents</SectionTitle>
+            <div className="flex items-start justify-between">
+              <SectionTitle>Agents</SectionTitle>
+              <div className="-mt-1.5 flex gap-1">
+                {persona && <Button size="icon" variant="ghost" aria-label={`Edit ${persona.name}`} onClick={() => void navigate(`/agents/${persona.id}`)}><Shirt className="size-4" /></Button>}
+                <Button size="icon" variant="ghost" aria-label="New agent" onClick={() => void navigate("/agents/new")}><Plus className="size-4" /></Button>
+              </div>
+            </div>
             <div className="grid grid-cols-3 gap-2.5 pt-7">
               {boot.data?.personas.map(p => (
                 <AgentCard
@@ -120,7 +128,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
           <ErrorNote error={threads.error} />
         </div>
       </main>
-      <div className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-2 pb-3">
+      <div {...accent(persona?.look.color)} className="mx-auto w-full max-w-2xl shrink-0 px-3 pt-2 pb-3">
         {shareFailed && <div className="mb-2"><ErrorNote error="The shared content could not be read. Share it again." /></div>}
         {boot.data && !uploads && shared.length > 0 && <div className="mb-2"><ErrorNote error="Uploads are off, so the shared files cannot be attached." /></div>}
         {start.error && <div className="mb-2"><ErrorNote error={start.error} /></div>}
@@ -143,13 +151,14 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
 export function AgentCard({ persona, mood, on, onClick }: { persona: Persona; mood: keyof typeof MOODS; on: boolean; onClick: () => void }) {
   return (
     <Pressable
+      {...accent(persona.look.color)}
       data-agent={persona.id}
       aria-pressed={on}
       onClick={onClick}
       className={`flex min-w-0 flex-col items-center rounded-lg border bg-card pb-3 shadow-card ${on ? "border-brand" : "border-line hover:border-line-strong"}`}
     >
-      <span data-cat-stage className="mb-2 flex h-16.5 w-full justify-center border-b border-line">
-        <Cat avatar={persona.avatar} mood={mood} className="-mt-6.5 size-29.5 shrink-0" />
+      <span data-cat-stage style={{ backgroundColor: persona.look.color }} className="mb-2 flex h-16.5 w-full justify-center rounded-t-lg">
+        <Cat look={persona.look} mood={mood} className="-mt-6.5 size-29.5 shrink-0" />
       </span>
       <span className="text-sm font-semibold text-strong">{persona.name}</span>{" "}
       <span className={`text-xs font-medium ${mood === "needs" ? "text-need" : mood === "working" ? "text-brand-text" : "text-dim"}`}>{MOODS[mood]}</span>
