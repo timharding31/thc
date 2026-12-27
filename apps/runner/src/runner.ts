@@ -233,6 +233,8 @@ export function createRunner(config: RunnerConfig) {
     const code = await inLog(r, "bash", [config.loop, `specs/${r.slug}`], {
       MAX_COST: String(r.maxCost),
       ISSUE_ATTEMPT_LIMIT: String(attemptLimit),
+      // For issues that name no model of their own.
+      CLAUDE_MODEL: "sonnet",
       CLAUDE_CMD: config.claude,
       NO_COLOR: "1",
       RUNNER_DIR: dirOf(r.repo),
