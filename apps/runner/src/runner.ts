@@ -91,15 +91,22 @@ export function createRunner(config: RunnerConfig) {
   const readSpec = async (repo: string, slug: string, sha: string) => JSON.parse(await git(repo, "show", `${sha}:specs/${slug}/spec.json`)) as SpecFile
 
   async function specsOf(repo: string): Promise<SpecRef[]> {
-    const refs = await git(repo, "for-each-ref", "--no-merged=origin/HEAD", "--format=%(refname:lstrip=3) %(objectname) %(committerdate:unix)", "refs/remotes/origin")
+    const list = (...args: string[]) => git(repo, "for-each-ref", ...args, "refs/remotes/origin")
+    const [refs, merged] = await Promise.all([
+      list("--format=%(refname:lstrip=3) %(objectname) %(committerdate:unix)"),
+      list("--merged=origin/HEAD", "--format=%(refname:lstrip=3)").then(names => new Set(names.split("\n"))),
+    ])
+    const openIn = (spec: SpecFile | null) => spec?.issues?.some(i => i.status !== "done") ?? false
     const found = await Promise.all(
       refs.split("\n").map(async line => {
         const [slug, sha, updatedAt] = line.split(" ")
         // Most branches hold no spec of their own name.
         const spec = SLUG.test(slug) ? await readSpec(repo, slug, sha).catch(() => null) : null
-        const issues = spec ? readIssues(spec) : []
+        if (!openIn(spec)) return null
+        // A merged branch is either fresh from main, or left over from a finished spec that main has since archived.
+        if (merged.has(slug) && !openIn(await readSpec(repo, slug, "origin/HEAD").catch(() => null))) return null
+        const issues = readIssues(spec!)
         const done = issues.filter(i => i.state === "done").length
-        if (done === issues.length) return null
         return { repo, slug, title: spec?.title ?? slug, sha, updatedAt: Number(updatedAt), done, total: issues.length }
       }),
     )
