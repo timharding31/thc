@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process"
-import { existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { promisify } from "node:util"
 import { enqueue, flushComments, pending } from "./comments.ts"
@@ -31,7 +31,7 @@ export class Refused extends Error {
   }
 }
 
-type Saved = Omit<Run, "issues" | "activity" | "cost">
+type Saved = Omit<Run, "issues" | "activity" | "cost"> & { dismissed?: boolean }
 /** loop.sh gives up on an issue after this many failures. */
 const ATTEMPTS = 3
 /** Dollars. Writing issues reads a lot of code but builds nothing. */
@@ -87,7 +87,7 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     return lastIssues
   }
 
-  function current(): Run | null {
+  function current(): (Run & { dismissed?: boolean }) | null {
     if (!run) return null
     const log = readLog(run)
     if (run.kind === "issues") {
@@ -224,10 +224,10 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     await git(repo, "checkout", "--quiet", "--no-track", "-B", slug, sha)
   }
 
-  type Result = [Outcome, string | null]
+  type Result = [outcome: Outcome, reason: string | null, explanation?: string]
 
   /** Checks what every job needs, then starts it. `prepare` returns the spec's title and the work to do once the repo is set up. */
-  async function begin(kind: Run["kind"], repo: string, slug: string, maxCost: number, prepare: () => Promise<{ title: string; job: (r: Saved) => Promise<Result> }>) {
+  async function begin(kind: Run["kind"], repo: string, slug: string, maxCost: number, prepare: () => Promise<{ title: string; job: (r: Saved) => Promise<Result> }>, issueId?: string) {
     if (!Object.hasOwn(config.repos, repo)) throw new Refused(403, "This repo is not approved for runs")
     if (!SLUG.test(slug)) throw new Refused(400, "Invalid spec name")
     if (!(maxCost > 0 && maxCost <= config.maxCost)) throw new Refused(400, `The spending cap can be up to $${config.maxCost}`)
@@ -239,7 +239,7 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
       // Comments that could not be written belong to the last run's spec.
       if (run?.repo !== repo || run.slug !== slug) for (const old of pending(queue)) rmSync(path.join(queue, old))
       const next: Saved = {
-        id: `${Date.now()}-${name}`, kind, repo, slug, title, startedAt: Date.now() / 1000, endedAt: null, stopping: false, outcome: null, reason: null, maxCost, prUrl: null,
+        id: `${Date.now()}-${name}`, kind, issueId, repo, slug, title, startedAt: Date.now() / 1000, endedAt: null, stopping: false, outcome: null, reason: null, maxCost, prUrl: null,
       }
       save(next)
       work(next, job).catch(err => console.error("run failed", err))
@@ -298,24 +298,32 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     return ["stuck", readFailure(readLog(r)) ?? `loop.sh exited with code ${code}`]
   }
 
-  /** Has Claude write the issues of a spec, and pushes them to the spec's branch. */
-  const writeIssues = (repo: string, slug: string, sha: string, maxCost: number, note: string) =>
+  /** Has Claude write the issues of a spec, or rewrite the one that `issueId` names, and pushes them to the spec's branch. */
+  const writeIssues = (repo: string, slug: string, sha: string, maxCost: number, note: string, issueId?: string) =>
     begin("issues", repo, slug, maxCost, async () => {
-      const spec = (await specsOf(repo)).unplanned.find(s => s.slug === slug)
-      if (!spec) throw new Refused(409, "This spec already has issues, or is gone")
+      const { ready, unplanned } = await specsOf(repo)
+      const spec = (issueId ? ready : unplanned).find(s => s.slug === slug)
+      if (!spec) throw new Refused(409, issueId ? "This spec has no open issues" : "This spec already has issues, or is gone")
       if (spec.sha !== sha) throw new Refused(409, "The spec's branch has changed. Check the spec again.")
       refuseWaiting(spec)
-      const asked = run?.kind === "issues" && run.repo === repo && run.slug === slug ? run.reason : null
+      const before = await readSpec(repo, slug, sha)
+      if (issueId && !openIssues(before).some(i => i.id === issueId)) throw new Refused(409, "This issue is done, or is gone")
+      const last = run?.kind === "issues" && run.repo === repo && run.slug === slug && run.issueId === issueId ? run : null
+      const asked = last && [last.explanation, last.reason].filter(Boolean).join("\n\n")
       await checkout(repo, slug, sha, false)
-      return { title: spec.title, job: r => runToIssues(r, sha, note, asked) }
-    })
+      const logs = path.join("specs", slug, "attempts")
+      const built = path.join(config.home, "repos", nameOf(repo), logs)
+      // git ignores these logs, so only the checkout that built the spec has them.
+      if (issueId && existsSync(built)) cpSync(built, path.join(dirOf(repo), logs), { recursive: true })
+      return { title: spec.title, job: r => runToIssues(r, sha, note, asked, before) }
+    }, issueId)
 
-  async function runToIssues(r: Saved, sha: string, note: string, asked: string | null): Promise<Result> {
+  async function runToIssues(r: Saved, sha: string, note: string, asked: string | null, before: SpecFile): Promise<Result> {
     const dir = `specs/${r.slug}`
     const prompt = [
-      `/to-issues ${dir}`,
+      `/to-issues ${dir}${r.issueId ? ` --replan ${r.issueId}` : ""}`,
       `This session is unattended, so nobody can answer a question. Change only files under ${dir}. Do not commit, push or start the loop. Another build may be using this machine, so do not run test suites, start servers or touch the database. The build will run on the branch ${r.slug}, which is checked out. If the repo has a formatter, run it on the files you write.`,
-      `If the spec leaves open a decision that only the user can make and that would change the issues, write no issues. End your reply with a line that starts with "QUESTION:" and asks for it.`,
+      `If the spec leaves open a decision that only the user can make and that would change the issues, change no files. Explain the options and which one you recommend. End your reply with a line that starts with "QUESTION:" and asks for the decision.`,
       note && (asked ? `The last attempt ended with:\n${asked}\n\nThe user answered:\n${note}` : `A note from the user:\n${note}`),
     ].filter(Boolean).join("\n\n")
     const code = await inLog(r, "claude", [
@@ -325,13 +333,17 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     if (result?.subtype === "error_max_budget_usd") return ["cost_cap", `Reached the $${r.maxCost} cap before the issues were written`]
     if (code !== 0 || !result || result.failed) return ["stuck", result?.text || `Claude exited with code ${code}`]
     const question = /^\W*QUESTION:\W*([^]+)/m.exec(result.text)
-    if (question) return ["stuck", question[1].trim()]
+    if (question) return ["question", question[1].trim(), result.text.slice(0, question.index).trim()]
     const changed = (await git(r.repo, "status", "--porcelain", "--untracked-files=all", "--", ".", `:!${dir}`)).split("\n").filter(Boolean)
     if (changed.length || (await git(r.repo, "rev-parse", "HEAD")) !== sha) return ["stuck", `Claude changed more than the spec, so nothing was pushed.\n${changed.slice(0, 10).join("\n")}`.trim()]
     if ((await inLog(r, "bash", [config.loop, dir, "--check"], { NO_COLOR: "1" })) !== 0) return ["stuck", readFailure(readLog(r)) ?? "loop.sh does not accept the issues"]
+    if (!(await git(r.repo, "status", "--porcelain", "--", dir))) return ["stuck", result.text]
+    const after = JSON.parse(readFileSync(path.join(dirOf(r.repo), dir, "spec.json"), "utf8")) as SpecFile
+    const lost = before.issues?.filter(i => i.status === "done" && after.issues?.find(a => a.id === i.id)?.status !== "done") ?? []
+    if (lost.length) return ["stuck", `Claude changed finished issues, so nothing was pushed.\n${lost.map(i => i.title).join("\n")}`]
     if (run!.stopping) return ["stopped", null]
     await git(r.repo, "add", "--", dir)
-    await git(r.repo, "commit", "--quiet", "-m", `specs: write the issues of ${r.slug}`)
+    await git(r.repo, "commit", "--quiet", "-m", r.issueId ? `specs: rewrite ${r.issueId} of ${r.slug}` : `specs: write the issues of ${r.slug}`)
     await git(r.repo, "push", "--quiet", "origin", `HEAD:refs/heads/${r.slug}`)
     return ["finished", null]
   }
@@ -380,10 +392,10 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     } while (pending(queue).length)
   }
 
-  async function finish(outcome: Outcome, reason: string | null) {
+  async function finish(outcome: Outcome, reason: string | null, explanation?: string) {
     const r = run!
     // Issues that were not finished must not reach the branch, where they would look ready to run.
-    if (r.kind === "issues") return save({ ...r, endedAt: Date.now() / 1000, stopping: false, outcome, reason })
+    if (r.kind === "issues") return save({ ...r, endedAt: Date.now() / 1000, stopping: false, outcome, reason, explanation })
     const prUrl = await exec("gh", ["pr", "list", "--repo", r.repo, "--head", r.slug, "--state", "all", "--limit", "1", "--json", "url", "--jq", ".[0].url // empty"]).then(
       ({ stdout }) => stdout.trim() || null,
       err => (console.error("pull request lookup failed", (err as Error).message), null),
@@ -396,6 +408,12 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     }
     // Nothing may wait between the end of settle() and this, or a comment that arrives meanwhile stays in the queue.
     save({ ...r, endedAt: Date.now() / 1000, stopping: false, outcome, reason, prUrl })
+  }
+
+  /** Takes an ended run off the list. Its spec stays as it is. */
+  function dismiss(id: string) {
+    if (!run?.endedAt || run.id !== id) throw new Refused(409, "This run is still in progress")
+    save({ ...run, dismissed: true })
   }
 
   function stop(id: string) {
@@ -439,6 +457,7 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     archive,
     isClosed: (r: Run) => closedSpecs.get(r.repo)?.has(r.slug) ?? false,
     stop,
+    dismiss,
     comment,
     /** Records a run that a restart cut short. */
     async recover() {
@@ -462,13 +481,14 @@ export function createRunner(config: RunnerConfig) {
   const issues = createSlot(config, ISSUES, "issues")
   const slots = [...builds.values(), issues]
 
-  /** The jobs in progress and the last one of each slot. Written issues are left out once their spec is being built. */
+  /** The jobs in progress and the last one of each slot, but only the newest of each spec. */
   function runs(): Run[] {
     const all = slots.map(s => s.current()).filter(r => r !== null)
     return all
+      .filter(r => !r.dismissed)
       // The last run of a merged spec needs nothing more from the user.
       .filter(r => !r.endedAt || !issues.isClosed(r))
-      .filter(r => r.kind === "run" || !all.some(b => b.kind === "run" && b.repo === r.repo && b.slug === r.slug && b.startedAt > r.startedAt))
+      .filter(r => !r.endedAt || !all.some(b => b.repo === r.repo && b.slug === r.slug && b.startedAt > r.startedAt))
       .sort((a, b) => Number(Boolean(a.endedAt)) - Number(Boolean(b.endedAt)) || b.startedAt - a.startedAt)
   }
   function slotOf(id: string) {
@@ -479,16 +499,29 @@ export function createRunner(config: RunnerConfig) {
     return run.kind === "issues" ? issues : builds.get(run.repo)!
   }
 
+  /** A spec's issues must not change while it is being built. */
+  function refuseBusy(slot: typeof issues, repo: string, slug: string) {
+    const run = slot.current()
+    if (slot.isStarting()) throw new Refused(409, "The runner is busy. Try again in a moment.")
+    if (run && !run.endedAt && run.repo === repo && run.slug === slug) throw new Refused(409, "Another run of this spec is in progress")
+  }
+
   return {
     runs,
     specs: issues.specs,
     async start(repo: string, slug: string, sha: string, maxCost: number) {
       const slot = builds.get(repo)
       if (!slot) throw new Refused(403, "This repo is not approved for runs")
+      refuseBusy(issues, repo, slug)
       await slot.start(repo, slug, sha, maxCost)
     },
-    writeIssues: issues.writeIssues,
+    async writeIssues(repo: string, slug: string, sha: string, maxCost: number, note: string, issueId?: string) {
+      const slot = builds.get(repo)
+      if (slot) refuseBusy(slot, repo, slug)
+      await issues.writeIssues(repo, slug, sha, maxCost, note, issueId)
+    },
     archive: issues.archive,
+    dismiss: (id: string) => slotOf(id).dismiss(id),
     stop: (id: string) => slotOf(id).stop(id),
     comment: async (id: string, issueId: string, text: string) => slotOf(id).comment(id, issueId, text),
     /** Call it before accepting requests. */

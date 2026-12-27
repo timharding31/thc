@@ -87,7 +87,9 @@ On Android, the installed app appears in the share sheet. After the manifest cha
 
 **Archive** runs the `archive-specs` skill's script on the merged specs that you choose, and opens a pull request. Nothing changes on `main` until you merge it.
 
-Runs also lists specs that have no issues yet. **Write issues** works on one spec at a time, in a checkout of its own, so it can run during a build. It has Claude run `/to-issues`, checks the result with `loop.sh --check`, and pushes it to the spec's branch. Nothing is pushed if the check fails, if Claude changed anything outside the spec, or if it has a question. A question shows on the page; answer it in the note when you try again.
+Runs also lists specs that have no issues yet. **Write issues** works on one spec at a time, in a checkout of its own, so it can run during a build. It has Claude run `/to-issues`, checks the result with `loop.sh --check`, and pushes it to the spec's branch. Nothing is pushed if the check fails, if Claude changed anything outside the spec, or if it has a question. A question shows on the page with Claude's explanation, and **Answer** starts the next attempt.
+
+**When a run does not finish,** its card has the ways to go on. **Resume** continues a build, with a few more attempts for each issue. **Rewrite issue** has Claude run `/to-issues --replan` on the issue that the build is stuck on. **Dismiss** takes the card away and leaves the spec as it is.
 
 To install or update it, run `pnpm --filter @thc/runner build`, copy `apps/runner` to the server, and run `sudo box/install.sh` there. An update ends the runs in progress. Approved repos and caps are in `/etc/spec-runner.json`. The first time, sign its user in:
 

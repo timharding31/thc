@@ -46,7 +46,8 @@ beforeEach(async () => {
       posts.push([req.url, JSON.parse(await text(req))])
       if (req.url === "/start") runs = [base]
       if (req.url === "/archive") archivePr = "https://github.com/me/app/pull/2"
-      if (req.url === "/issues") runs = [...runs, { ...base, id: "2", kind: "issues", slug: "room-realism", title: "Room realism", issues: [], activity: [], endedAt: Date.now() / 1000, outcome: "stuck", reason: "Which rooms have daylight?" }]
+      if (req.url === "/issues") runs = [...runs, { ...base, id: "2", kind: "issues", slug: "room-realism", title: "Room realism", issues: [], activity: [], endedAt: Date.now() / 1000, outcome: "question", explanation: "Two rooms have **no plan**.", reason: "Which rooms have daylight?" }]
+      if (req.url === "/dismiss") runs = []
       if (req.url === "/stop") runs = [{ ...base, activity: [], endedAt: Date.now() / 1000, outcome: "stuck", reason: "Tests failed", prUrl: "https://github.com/me/app/pull/1" }]
     }
     res.end(JSON.stringify(req.url === "/runs" ? { runs } : req.url === "/specs" ? { ...list, merged: list.merged.map(m => ({ ...m, prUrl: archivePr })) } : { ok: true }))
@@ -105,9 +106,37 @@ it("has issues written during a build, and shows what Claude asks", async () => 
   await sheet.getByRole("button", { name: "Write issues" }).click()
   await page.getByText("Which rooms have daylight?").waitFor()
   await page.getByRole("dialog").waitFor({ state: "detached" })
-  // The spec is still there to try again with an answer.
-  await page.getByRole("button", { name: "Write issues" }).waitFor()
-  expect(posts).toEqual([["/issues", { repo: "me/app", slug: "room-realism", sha: "fedcba9876", maxCost: 20, note: "Keep the built-ins" }]])
+  // The spec has one card, which takes the answer.
+  expect(await page.getByRole("button", { name: "Write issues" }).count()).toBe(0)
+  await page.getByRole("button", { name: "Answer" }).click()
+  await sheet.getByText("no plan").waitFor()
+  await sheet.getByLabel("Answer").fill("The north ones")
+  await sheet.getByRole("button", { name: "Send answer" }).click()
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  const body = { repo: "me/app", slug: "room-realism", sha: "fedcba9876", maxCost: 20 }
+  expect(posts).toEqual([["/issues", { ...body, note: "Keep the built-ins" }], ["/issues", { ...body, note: "The north ones" }]])
+  expect(errors).toEqual([])
+})
+
+it("has the issue that a build is stuck on rewritten, and dismisses the run", async () => {
+  const { page, errors } = smoke
+  runs = [{ ...base, activity: [], endedAt: Date.now() / 1000, outcome: "stuck", reason: "Tests failed" }]
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/runs")
+  await page.getByRole("button", { name: "Resume" }).waitFor()
+  await page.getByRole("button", { name: "Rewrite issue" }).click()
+  const sheet = page.getByRole("dialog", { name: /Draw the openings/ })
+  await sheet.getByLabel("Note").fill("Split it")
+  await sheet.getByRole("button", { name: "Rewrite issue" }).click()
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  const dismiss = page.locator("article", { has: page.getByRole("heading", { name: "Plan openings" }) }).getByRole("button", { name: "Dismiss" })
+  await dismiss.click()
+  await dismiss.waitFor({ state: "detached" })
+  await page.getByRole("heading", { name: "Plan openings" }).waitFor()
+  expect(posts).toEqual([
+    ["/issues", { repo: "me/app", slug: "plan-openings", sha: "abcdef1234", maxCost: 20, note: "Split it", issueId: "b" }],
+    ["/dismiss", { id: "1" }],
+  ])
   expect(errors).toEqual([])
 })
 

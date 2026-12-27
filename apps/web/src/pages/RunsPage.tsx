@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Issue, MergedSpec, Outcome, Run, SpecList, SpecRef } from "@thc/runner/types"
 import { Badge, Button, Checkbox, Input, Pressable, Sheet, Textarea, type Tone } from "@thc/ui"
-import { Archive, ArrowLeft, Circle, CircleCheck, CircleDot, ExternalLink, ListChecks, ListPlus, Play, Square } from "lucide-react"
+import { Archive, ArrowLeft, Circle, CircleCheck, CircleDot, ExternalLink, ListChecks, ListPlus, MessageCircle, Pencil, Play, Square, X } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useState } from "react"
 import { Empty, ErrorNote, Page, SectionTitle } from "../components/Bits"
+import { Markdown } from "../components/Markdown"
 import { api } from "../lib/api"
 import { keys, timeAgo, useNow, useWhenVisible } from "../lib/hooks"
 import { closeNotifications } from "../lib/push"
@@ -14,6 +15,7 @@ const OUTCOMES: Record<Outcome, [string, Tone]> = {
   cost_cap: ["Cap reached", "warning"],
   stuck: ["Stuck", "danger"],
   interrupted: ["Interrupted", "warning"],
+  question: ["Needs an answer", "need"],
 }
 
 const dollars = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" })
@@ -46,14 +48,16 @@ export function RunsPage() {
   }, [runs])
   useWhenVisible(seen)
 
+  // The runner builds one spec per repo, and writes the issues of one spec.
+  const isBusy = (kind: Run["kind"], repo: string) => active.some(r => r.kind === kind && (kind === "issues" || r.repo === repo))
   const card = (kind: Run["kind"]) => (spec: SpecRef) => ({
     spec,
     kind,
-    // The runner builds one spec per repo, and writes the issues of one spec.
-    busy: active.some(r => r.kind === kind && (kind === "issues" || r.repo === spec.repo)),
+    busy: isBusy(kind, spec.repo),
   })
   const idle = [...(list?.specs.map(card("run")) ?? []), ...(list?.unplanned.map(card("issues")) ?? [])].filter(
-    ({ spec }) => !active.some(r => r.repo === spec.repo && r.slug === spec.slug),
+    // The card of a run that did not finish has the way to go on.
+    ({ spec }) => ![...active, ...ended.filter(r => r.outcome !== "finished")].some(r => r.repo === spec.repo && r.slug === spec.slug),
   )
   const groups: [string, typeof idle][] = [
     ["Ready to run", idle.filter(c => c.kind === "run" && !c.spec.waitsFor.length)],
@@ -66,7 +70,13 @@ export function RunsPage() {
       <div className="grid grid-cols-1 gap-6">
         <ErrorNote error={error ?? listError} />
         <Section title="In progress">{active.map(run => <RunCard key={run.id} run={run} blocks={blocks(run)} />)}</Section>
-        <Section title="Recent">{ended.map(run => <RunCard key={run.id} run={run} blocks={blocks(run)} />)}</Section>
+        <Section title="Recent">
+          {ended.map(run => (
+            <RunCard key={run.id} run={run} blocks={blocks(run)}>
+              <NextSteps run={run} list={list} isBusy={isBusy} />
+            </RunCard>
+          ))}
+        </Section>
         {runs && list && (
           <>
             {groups.map(([title, cards]) => (
@@ -83,6 +93,12 @@ export function RunsPage() {
   )
 }
 
+const SpecKey = ({ repo, slug }: { repo: string; slug: string }) => (
+  <p className="mt-1 text-sm break-words text-dim">
+    {repo.split("/")[1]} · <span className="font-mono text-compact">{slug}</span>
+  </p>
+)
+
 function Section({ title, children }: { title: string; children: ReactNode[] }) {
   if (!children.length) return null
   return (
@@ -93,13 +109,13 @@ function Section({ title, children }: { title: string; children: ReactNode[] }) 
   )
 }
 
-function RunCard({ run, blocks }: { run: Run; blocks: string[] }) {
+function RunCard({ run, blocks, children }: { run: Run; blocks: string[]; children?: ReactNode }) {
   const now = useNow()
   const [stopping, setStopping] = useState(false)
   const [open, setOpen] = useState(false)
   const done = run.issues.filter(i => i.state === "done").length
   const writing = run.kind === "issues"
-  const [label, tone] = run.outcome ? OUTCOMES[run.outcome] : ([run.stopping ? "Stopping" : writing ? "Writing issues" : "Running", "brand"] as const)
+  const [label, tone] = run.outcome ? OUTCOMES[run.outcome] : ([run.stopping ? "Stopping" : run.issueId ? "Rewriting issue" : writing ? "Writing issues" : "Running", "brand"] as const)
   const claimed = run.endedAt ? null : run.issues.find(i => i.state === "claimed")
   return (
     <article className={CARD}>
@@ -107,9 +123,10 @@ function RunCard({ run, blocks }: { run: Run; blocks: string[] }) {
         <h3 className="min-w-0 flex-1 font-semibold break-words text-strong">{run.title}</h3>
         <Badge tone={tone}>{label}</Badge>
       </div>
-      <p className="mt-1 text-sm text-dim tabular-nums">
+      <SpecKey repo={run.repo} slug={run.slug} />
+      <p className="text-sm text-dim tabular-nums">
         {!writing && `${done} of ${run.issues.length} issues done · `}
-        {writing && run.outcome === "finished" && `${run.issues.length} issues written · `}
+        {writing && run.outcome === "finished" && `${run.issueId ? "Issue rewritten" : `${run.issues.length} issues written`} · `}
         {duration((run.endedAt ?? now) - run.startedAt)} · {dollars(run.cost)} of {dollars(run.maxCost)} cap
       </p>
       {blocks.length > 0 && <p className="text-sm break-words text-dim">Blocks {names(blocks)}</p>}
@@ -122,6 +139,7 @@ function RunCard({ run, blocks }: { run: Run; blocks: string[] }) {
       )}
       {run.reason && <p className={`mt-3 text-sm break-words whitespace-pre-wrap text-dim ${run.issues.length ? "line-clamp-6" : ""}`}>{run.reason}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
+        {children}
         {(run.issues.length > 0 || run.activity.length > 0) && (
           <Button size="sm" onClick={() => setOpen(true)}>
             <ListChecks className="size-3.5" />
@@ -141,6 +159,51 @@ function RunCard({ run, blocks }: { run: Run; blocks: string[] }) {
         <StopForm run={run} onDone={() => setStopping(false)} />
       </Sheet>
     </article>
+  )
+}
+
+/** What the user can do about a run that ended. */
+function NextSteps({ run, list, isBusy }: { run: Run; list: SpecList | undefined; isBusy: (kind: Run["kind"], repo: string) => boolean }) {
+  const client = useQueryClient()
+  const [starting, setStarting] = useState<{ kind: Run["kind"]; issue?: Issue } | null>(null)
+  const dismiss = useMutation({ mutationFn: () => api.dismissRun(run.id), onSettled: () => client.invalidateQueries({ queryKey: keys.runs }) })
+  const spec = run.outcome === "finished" ? undefined : [...(list?.specs ?? []), ...(list?.unplanned ?? [])].find(s => s.repo === run.repo && s.slug === run.slug)
+  const open = run.issues.filter(i => i.state !== "done")
+  const stuckOn = run.kind === "run" && run.outcome === "stuck" ? (open.find(i => i.state === "claimed") ?? open.find(i => i.attempts.length > 0)) : undefined
+  const asked = run.outcome === "question"
+  return (
+    <>
+      {spec && run.kind === "run" && (
+        <Button size="sm" disabled={isBusy("run", run.repo)} onClick={() => setStarting({ kind: "run" })}>
+          <Play className="size-3.5" />
+          Resume
+        </Button>
+      )}
+      {spec && stuckOn && (
+        <Button size="sm" disabled={isBusy("issues", run.repo)} onClick={() => setStarting({ kind: "issues", issue: stuckOn })}>
+          <Pencil className="size-3.5" />
+          Rewrite issue
+        </Button>
+      )}
+      {spec && run.kind === "issues" && (
+        <Button size="sm" variant={asked ? "primary" : "outline"} disabled={isBusy("issues", run.repo)} onClick={() => setStarting({ kind: "issues" })}>
+          {asked ? <MessageCircle className="size-3.5" /> : <ListPlus className="size-3.5" />}
+          {asked ? "Answer" : "Try again"}
+        </Button>
+      )}
+      <Button size="sm" variant="ghost" className="order-last" disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
+        <X className="size-3.5" />
+        Dismiss
+      </Button>
+      {dismiss.error && <ErrorNote error={dismiss.error} />}
+      {spec && list && (
+        <Sheet open={Boolean(starting)} onOpenChange={next => !next && setStarting(null)} title={starting?.issue?.title ?? run.title} wide={asked}>
+          {starting && (
+            <StartForm spec={spec} kind={starting.kind} issueId={starting.issue?.id ?? run.issueId} asked={asked ? run : undefined} limits={list} onDone={() => setStarting(null)} />
+          )}
+        </Sheet>
+      )}
+    </>
   )
 }
 
@@ -261,10 +324,8 @@ function SpecCard({ spec, kind, busy, blocks, limits }: { spec: SpecRef; kind: R
   return (
     <article className={CARD}>
       <h3 className="font-semibold break-words text-strong">{spec.title}</h3>
-      <p className="mt-1 text-sm break-words text-dim">
-        {spec.repo.split("/")[1]}
-        {kind === "run" && ` · ${spec.done} of ${spec.total} issues done · ${timeAgo(spec.updatedAt, now)}`}
-      </p>
+      <SpecKey repo={spec.repo} slug={spec.slug} />
+      {kind === "run" && <p className="text-sm text-dim">{spec.done} of {spec.total} issues done · {timeAgo(spec.updatedAt, now)}</p>}
       {spec.waitsFor.length > 0 && <p className="text-sm break-words text-warning">Blocked by {names(spec.waitsFor)}</p>}
       {blocks.length > 0 && <p className="text-sm break-words text-dim">Blocks {names(blocks)}</p>}
       {!spec.waitsFor.length && (
@@ -287,7 +348,10 @@ function MergedSpecs({ repo, prUrl, specs }: SpecList["merged"][number]) {
       <SectionTitle>Merged in {repo.split("/")[1]}</SectionTitle>
       <ul className="divide-y divide-line rounded-lg border border-line bg-card shadow-card">
         {specs.map(s => (
-          <li key={s.slug} className="px-3.5 py-2.5 text-sm font-medium break-words text-strong">{s.title}</li>
+          <li key={s.slug} className="px-3.5 py-2.5 text-sm break-words">
+            <span className="font-medium text-strong">{s.title}</span>
+            <span className="block font-mono text-compact text-dim">{s.slug}</span>
+          </li>
         ))}
       </ul>
       <div className="mt-2.5">
@@ -343,7 +407,8 @@ function ArchiveForm({ repo, specs, onDone }: { repo: string; specs: MergedSpec[
   )
 }
 
-function StartForm({ spec, kind, limits, onDone }: { spec: SpecRef; kind: Run["kind"]; limits: SpecList; onDone: () => void }) {
+/** `asked` is the run that ended with a question. `issueId` names the issue to rewrite. */
+function StartForm({ spec, kind, issueId, asked, limits, onDone }: { spec: SpecRef; kind: Run["kind"]; issueId?: string; asked?: Run; limits: SpecList; onDone: () => void }) {
   const client = useQueryClient()
   const [cap, setCap] = useState(String(kind === "run" ? limits.defaultCost : limits.issuesCost))
   const [note, setNote] = useState("")
@@ -352,7 +417,7 @@ function StartForm({ spec, kind, limits, onDone }: { spec: SpecRef; kind: Run["k
   const start = useMutation({
     mutationFn: () => {
       const body = { repo, slug, sha, maxCost: Number(cap) }
-      return kind === "run" ? api.startSpec(body) : api.writeIssues({ ...body, note: note.trim() })
+      return kind === "run" ? api.startSpec(body) : api.writeIssues({ ...body, note: note.trim(), issueId })
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: keys.runs })
@@ -377,13 +442,19 @@ function StartForm({ spec, kind, limits, onDone }: { spec: SpecRef; kind: Run["k
         View spec
         <ExternalLink className="size-3.5" />
       </a>
+      {asked && (
+        <div className="grid gap-3 text-sm">
+          {asked.explanation && <Markdown text={asked.explanation} />}
+          <p className="font-semibold break-words text-strong">{asked.reason}</p>
+        </div>
+      )}
       <div className="grid gap-1.5">
         <label htmlFor="run-cap" className="text-compact font-semibold text-dim">Spending cap ($)</label>
         <Input id="run-cap" type="number" inputMode="decimal" required min={1} max={limits.maxCost} step="any" value={cap} onChange={e => setCap(e.target.value)} />
       </div>
-      {kind === "issues" && <Textarea rows={3} aria-label="Note" placeholder="Add a note or an answer for Claude" maxLength={8000} value={note} onChange={e => setNote(e.target.value)} />}
+      {kind === "issues" && <Textarea rows={3} required={Boolean(asked)} aria-label={asked ? "Answer" : "Note"} placeholder={asked ? "Your answer" : "Add a note for Claude"} maxLength={8000} value={note} onChange={e => setNote(e.target.value)} />}
       <ErrorNote error={start.error} />
-      <Button type="submit" variant="primary" disabled={start.isPending}>{start.isPending ? "Starting" : kind === "run" ? "Start run" : "Write issues"}</Button>
+      <Button type="submit" variant="primary" disabled={start.isPending}>{start.isPending ? "Starting" : kind === "run" ? "Start run" : asked ? "Send answer" : issueId ? "Rewrite issue" : "Write issues"}</Button>
     </form>
   )
 }

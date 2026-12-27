@@ -42,8 +42,9 @@ export function createRunnerClient(socketPath: string) {
       return { ...list, specs: withOrder(list.specs), unplanned: withOrder(list.unplanned) }
     },
     start: (body: { repo: string; slug: string; sha: string; maxCost: number }) => call("POST", "/start", body),
-    writeIssues: (body: { repo: string; slug: string; sha: string; maxCost: number; note: string }) => call("POST", "/issues", body),
+    writeIssues: (body: { repo: string; slug: string; sha: string; maxCost: number; note: string; issueId?: string }) => call("POST", "/issues", body),
     archive: (body: { repo: string; slugs: string[] }) => call<{ prUrl: string }>("POST", "/archive", body),
+    dismiss: (id: string) => call("POST", "/dismiss", { id }),
     stop: (id: string) => call("POST", "/stop", { id }),
     comment: (body: { id: string; issueId: string; text: string }) => call("POST", "/comment", body),
   }
