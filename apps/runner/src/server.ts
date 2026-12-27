@@ -33,7 +33,8 @@ export function createRunnerServer(runner: Runner): Server {
       return { prUrl: await runner.archive(text("repo"), body.slugs.map(String)) }
     }
     if (route === "POST /start") await runner.start(text("repo"), text("slug"), text("sha"), Number(body.maxCost))
-    else if (route === "POST /issues") await runner.writeIssues(text("repo"), text("slug"), text("sha"), Number(body.maxCost), String(body.note ?? "").trim())
+    else if (route === "POST /issues") await runner.writeIssues(text("repo"), text("slug"), text("sha"), Number(body.maxCost), String(body.note ?? "").trim(), body.issueId ? text("issueId") : undefined)
+    else if (route === "POST /dismiss") runner.dismiss(text("id"))
     else if (route === "POST /stop") runner.stop(text("id"))
     else if (route === "POST /comment") await runner.comment(text("id"), text("issueId"), text("text"))
     else throw new Refused(404, "Not found")

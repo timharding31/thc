@@ -83,11 +83,13 @@ On Android, the installed app appears in the share sheet. After the manifest cha
 - **A comment waits until `loop.sh` next calls Claude.** `loop.sh` fails an issue whose file has uncommitted changes.
 - **The cap is on the Claude CLI's cost estimate.** `loop.sh` checks it between issues, so a run can go past it by one issue.
 
-**Order.** List the specs that must merge first in `spec.json`, by name: `"after": ["plan-openings"]`. Runs shows the spec under Waiting, and the runner refuses to start it or write its issues, until each of those is merged. A spec is merged when main has it under `specs/archive`, or when main's copy has finished issues and nothing open but wrap-up steps such as `ship-pr`.
+**Order.** List the specs that must merge first in `spec.json`, by name: `"after": ["plan-openings"]`. Runs shows the spec under Blocked, and the runner refuses to start it or write its issues, until each of those is merged. A spec is merged when main has it under `specs/archive`, or when main's copy has finished issues and nothing open but wrap-up steps such as `ship-pr`.
 
 **Archive** runs the `archive-specs` skill's script on the merged specs that you choose, and opens a pull request. Nothing changes on `main` until you merge it.
 
-Runs also lists specs that have no issues yet. **Write issues** works on one spec at a time, in a checkout of its own, so it can run during a build. It has Claude run `/to-issues`, checks the result with `loop.sh --check`, and pushes it to the spec's branch. Nothing is pushed if the check fails, if Claude changed anything outside the spec, or if it has a question. A question shows on the page; answer it in the note when you try again.
+Runs also lists specs that have no issues yet. **Write issues** works on one spec at a time, in a checkout of its own, so it can run during a build. It has Claude run `/to-issues`, checks the result with `loop.sh --check`, and pushes it to the spec's branch. Nothing is pushed if the check fails, if Claude changed anything outside the spec, or if it has a question. A question shows on the page with Claude's explanation, and **Answer** starts the next attempt.
+
+**When a run does not finish,** its card has the ways to go on. **Resume** continues a build, with a few more attempts for each issue. **Rewrite issue** has Claude run `/to-issues --replan` on the issue that the build is stuck on. **Dismiss** takes the card away and leaves the spec as it is.
 
 To install or update it, run `pnpm --filter @thc/runner build`, copy `apps/runner` to the server, and run `sudo box/install.sh` there. An update ends the runs in progress. Approved repos and caps are in `/etc/spec-runner.json`. The first time, sign its user in:
 

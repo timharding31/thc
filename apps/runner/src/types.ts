@@ -1,6 +1,7 @@
 /** What the runner answers over its socket. THC's API passes these on to the web app. */
 
-export type Outcome = "finished" | "stopped" | "cost_cap" | "stuck" | "interrupted"
+/** "question" means that Claude needs a decision before it can write the issues. */
+export type Outcome = "finished" | "stopped" | "cost_cap" | "stuck" | "interrupted" | "question"
 
 export interface Issue {
   id: string
@@ -14,8 +15,10 @@ export interface Issue {
 /** A job in progress, or the last one of its kind and repo. */
 export interface Run {
   id: string
-  /** "run" builds a spec. "issues" has Claude write the issues of a spec that has none. */
+  /** "run" builds a spec. "issues" has Claude write the issues of a spec, or rewrite one of them. */
   kind: "run" | "issues"
+  /** The issue to rewrite. */
+  issueId?: string
   repo: string
   slug: string
   title: string
@@ -25,6 +28,8 @@ export interface Run {
   outcome: Outcome | null
   /** Why the run ended, unless it finished or was stopped. */
   reason: string | null
+  /** What Claude wrote before its question. Markdown. */
+  explanation?: string
   /** Dollars, as estimated by the Claude CLI. */
   cost: number
   maxCost: number

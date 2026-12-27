@@ -76,7 +76,7 @@ function createServer(inbox: Inbox, runner: RunnerClient | null): McpServer {
       const { repo, spec, why } = suggestInput.parse(args)
       const found = (await runner.specs()).specs.find(s => s.repo === repo && s.slug === spec)
       if (!found) return say("No such spec is ready to run. Call spec_runs for the list.", true)
-      if (found.waitsFor.length) return say(`This spec waits until these have merged: ${found.waitsFor.join(", ")}`, true)
+      if (found.waitsFor.length) return say(`Blocked by ${found.waitsFor.join(", ")}`, true)
       return say(inbox.suggestRun(found, why) ? "Added to the inbox." : "Already in the inbox.")
     },
   )

@@ -169,7 +169,7 @@ it("runs a spec to the end, then pushes the state that loop.sh left uncommitted"
 })
 
 it.each([
-  ["an exit code of 0 with open issues", "exit 0", "cost_cap", "cap with 1 open"],
+  ["an exit code of 0 with open issues", "exit 0", "cost_cap", "cap with 1 issue open"],
   ["a loop that gives up", `printf '\\n✖  a has failed 3 time(s)\\n\\n   · tests failed\\n'; exit 1`, "stuck", "a has failed 3 time(s)\n· tests failed"],
   ["a crash", "exit 7", "stuck", "code 7"],
 ])("does not call %s finished", async (_name, body, outcome, reason) => {
@@ -290,7 +290,8 @@ it("has issues written on the spec's branch, which is then ready to run", async 
 })
 
 it.each([
-  ["Claude has a question", () => claude(WRITE, "I read the spec.\n\n**QUESTION:** Which rooms?"), "stuck", "Which rooms?"],
+  ["Claude has a question", () => claude(WRITE, "I read the spec.\n\n**QUESTION:** Which rooms?"), "question", "Which rooms?"],
+  ["Claude changes nothing", () => claude("true", "There is nothing to split"), "stuck", "nothing to split"],
   ["the budget runs out", () => claude(WRITE, "", { subtype: "error_max_budget_usd", is_error: true }), "cost_cap", "$20 cap"],
   ["Claude changed other files", () => claude(`${WRITE}; echo x > other.txt`), "stuck", "other.txt"],
   ["Claude committed", () => claude(`${WRITE}; git add .; git commit -qm x`), "stuck", "nothing was pushed"],
@@ -308,14 +309,54 @@ it.each([
 it("passes the question back with the answer, and starts from a clean checkout", async () => {
   const sha = planOnMain()
   loop("exit 0")
-  claude(`${WRITE}; echo x > left.txt`, "QUESTION: Which rooms?")
+  claude(`${WRITE}; echo x > left.txt`, "Some rooms have no plan.\n\nQUESTION: Which rooms?")
   await runner.writeIssues(REPO, "plan", sha, 20, "")
   await ended()
   claude(`[ -e left.txt ] || ${WRITE.replace("; ", " && ")}`)
   await runner.writeIssues(REPO, "plan", sha, 20, "All of them")
   await ended()
   expect(current()?.outcome).toBe("finished")
-  expect(readFileSync(path.join(dir, "claude.args"), "utf8")).toMatch(/Which rooms\?\n\nThe user answered:\nAll of them/)
+  expect(readFileSync(path.join(dir, "claude.args"), "utf8")).toMatch(/Some rooms have no plan\.\n\nWhich rooms\?\n\nThe user answered:\nAll of them/)
+})
+
+it("has the issue that a build is stuck on rewritten, then lets the build go on", async () => {
+  const sha = pushSpec("demo", [issue("a", { status: "done" }), issue("b", { attempts: [{ reason: "tests failed" }] })])
+  loop(`[ "$2" = --check ] && exit; mkdir -p $SPEC/attempts; echo log > $SPEC/attempts/b.log; exit 1`)
+  await runner.start(REPO, "demo", sha, 20)
+  await expect(runner.writeIssues(REPO, "demo", sha, 20, "", "b")).rejects.toMatchObject({ status: 409 })
+  await ended()
+  const tip = () => sh(path.join(dir, "origin.git"), "rev-parse", "demo")
+  const rewrite = (issues: object[]) => claude(`cat specs/demo/attempts/b.log > "${dir}/seen"; echo '${JSON.stringify({ title: "Spec demo", issues })}' > specs/demo/spec.json`)
+
+  await expect(runner.writeIssues(REPO, "demo", tip(), 20, "", "a")).rejects.toThrow("is done")
+  rewrite([issue("a"), issue("b")])
+  await runner.writeIssues(REPO, "demo", tip(), 20, "", "b")
+  await ended()
+  expect(current()).toMatchObject({ kind: "issues", outcome: "stuck", reason: expect.stringContaining("Issue a") })
+
+  rewrite([issue("a", { status: "done" }), issue("b1"), issue("b2")])
+  await runner.writeIssues(REPO, "demo", tip(), 20, "Split it", "b")
+  await ended()
+  expect(readFileSync(path.join(dir, "claude.args"), "utf8")).toMatch(/\/to-issues specs\/demo --replan b\n[^]*Split it/)
+  expect(readFileSync(path.join(dir, "seen"), "utf8")).toBe("log\n")
+  // The build that was stuck is no longer news.
+  expect(runner.runs()).toMatchObject([{ kind: "issues", issueId: "b", outcome: "finished" }])
+  expect((await runner.specs()).specs).toMatchObject([{ slug: "demo", done: 1, total: 3 }])
+})
+
+it("dismisses a run that ended, and keeps its spec", async () => {
+  const sha = pushSpec("demo", [issue("a")])
+  const go = path.join(dir, "go")
+  loop(`until [ -e "${go}" ]; do sleep 0.05; done; exit 1`)
+  await runner.start(REPO, "demo", sha, 20)
+  const { id } = current()!
+  expect(() => runner.dismiss(id)).toThrow("in progress")
+  writeFileSync(go, "")
+  await ended()
+  runner.dismiss(id)
+  expect(runner.runs()).toEqual([])
+  expect(createRunner(config).runs()).toEqual([])
+  expect((await runner.specs()).specs).toMatchObject([{ slug: "demo" }])
 })
 
 it("builds one spec per repo and writes issues at the same time, and stops only what it is told to", async () => {

@@ -163,7 +163,7 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       const done = kind === "issues" ? `Ready to run, with ${issues.length} issues.` : prUrl ? "Finished. The pull request is ready." : "Finished, but there is no pull request."
       const summary = (finished ? done : (reason ?? "The run stopped before it finished")).slice(0, 240)
       const itemId = `ended:${id}`
-      if (!insert.run(itemId, "worth_seeing", finished ? "finished" : "failed", "", "runner", title, summary, null, now()).changes) return
+      if (!insert.run(itemId, "worth_seeing", finished || outcome === "question" ? "finished" : "failed", "", "runner", title, summary, null, now()).changes) return
       bus.emit({ type: "inbox" })
       await push.send({ title, body: summary, url: "/runs", tag: `spec-run:${id}`, itemId })
     },

@@ -883,6 +883,12 @@ describe("spec runs", () => {
     expect(calls).toEqual([{ url: "/archive", body }])
     expect((await call("POST", "/api/specs/archive", { ...body, slugs: [] })).status).toBe(400)
   })
+  it("lets the user have one issue rewritten, and dismiss a run", async () => {
+    const body = { ...start, note: "", issueId: "b" }
+    expect((await call("POST", "/api/specs/issues", body)).status).toBe(202)
+    expect((await call("POST", "/api/specs/dismiss", { id: "7" })).status).toBe(200)
+    expect(calls).toEqual([{ url: "/issues", body }, { url: "/dismiss", body: { id: "7" } }])
+  })
   it("does not let Hermes suggest a spec that waits for another one", async () => {
     waitsFor = ["Plan openings"]
     expect(await tool("suggest_run", { repo: "me/app", spec: "demo", why: "It is next" })).toContain("Plan openings")
