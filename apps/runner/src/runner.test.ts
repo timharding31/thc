@@ -277,6 +277,29 @@ it("lists specs without issues from main and from their own branch", async () =>
   expect(unplanned.map(s => s.slug)).toEqual(["drafted", "plan"])
 })
 
+it("builds a spec whose issues are on main, on a new branch or on a merged one that is behind", async () => {
+  pushSpec("demo", [])
+  merge("demo")
+  const spec = path.join(work, "specs/demo/spec.json")
+  writeFileSync(spec, JSON.stringify({ title: "Spec demo", issues: [issue("a")] }))
+  sh(work, "commit", "-qam", "issues")
+  sh(work, "push", "-q", "origin", "main")
+  const sha = sh(work, "rev-parse", "HEAD")
+  const listed = { slug: "demo", sha, done: 0, total: 1 }
+  expect((await runner.specs()).specs).toMatchObject([listed])
+  sh(work, "push", "-q", "origin", ":demo")
+  const { specs, unplanned, merged } = await runner.specs()
+  expect(specs).toMatchObject([listed])
+  expect([...unplanned, ...merged]).toEqual([])
+
+  loop("finish a")
+  await runner.start(REPO, "demo", sha, 5)
+  await ended()
+  expect(current()?.outcome).toBe("finished")
+  expect(JSON.parse(onGitHub("demo", "spec.json")).issues[0].status).toBe("done")
+  expect(sh(path.join(dir, "origin.git"), "rev-parse", "main")).toBe(sha)
+})
+
 it("has issues written on the spec's branch, which is then ready to run", async () => {
   const sha = planOnMain()
   loop(`[ "$2" = --check ]`)
