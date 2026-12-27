@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import type { Issue, Outcome, Run, SpecList, SpecRef } from "@thc/runner/types"
-import { Badge, Button, Input, Pressable, Sheet, Textarea, type Tone } from "@thc/ui"
-import { Circle, CircleCheck, CircleDot, ExternalLink, GitPullRequest, ListPlus, Play, Square } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import type { Issue, MergedSpec, Outcome, Run, SpecList, SpecRef } from "@thc/runner/types"
+import { Badge, Button, Checkbox, Input, Pressable, Sheet, Textarea, type Tone } from "@thc/ui"
+import { Archive, ArrowLeft, Circle, CircleCheck, CircleDot, ExternalLink, ListChecks, ListPlus, Play, Square } from "lucide-react"
+import { type ReactNode, useCallback, useEffect, useState } from "react"
 import { Empty, ErrorNote, Page, SectionTitle } from "../components/Bits"
 import { api } from "../lib/api"
 import { keys, timeAgo, useNow, useWhenVisible } from "../lib/hooks"
@@ -23,11 +23,16 @@ function duration(seconds: number): string {
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
+const CARD = "rounded-lg border border-line bg-card p-4 shadow-card"
+const LINK = "text-sm font-medium text-brand-text underline underline-offset-3"
+
 export function RunsPage() {
   // The runner sends no events, so the page asks again.
   const { data: runs, error } = useQuery({ queryKey: keys.runs, queryFn: api.specRuns, refetchInterval: 5000 })
-  const list = useQuery({ queryKey: keys.specs, queryFn: api.specs, refetchInterval: 60_000 })
+  const { data: list, error: listError } = useQuery({ queryKey: keys.specs, queryFn: api.specs, refetchInterval: 60_000 })
   const active = runs?.filter(r => !r.endedAt) ?? []
+  const waiting = [...(list?.specs ?? []), ...(list?.unplanned ?? [])].filter(s => s.waitsFor.length)
+  const ended = runs?.filter(r => r.endedAt && !waiting.some(s => s.repo === r.repo && s.slug === r.slug)) ?? []
   const activeIds = active.map(r => r.id).join()
   const client = useQueryClient()
   // A run that ends can move its spec to the other list.
@@ -36,16 +41,37 @@ export function RunsPage() {
     if (runs?.length) void closeNotifications(n => n.url === "/runs").catch(err => console.warn("close notifications failed", err))
   }, [runs])
   useWhenVisible(seen)
+
+  const card = (kind: Run["kind"]) => (spec: SpecRef) => ({
+    spec,
+    kind,
+    // The runner builds one spec per repo, and writes the issues of one spec.
+    busy: active.some(r => r.kind === kind && (kind === "issues" || r.repo === spec.repo)),
+  })
+  const idle = [...(list?.specs.map(card("run")) ?? []), ...(list?.unplanned.map(card("issues")) ?? [])].filter(
+    ({ spec }) => !active.some(r => r.repo === spec.repo && r.slug === spec.slug),
+  )
+  const groups: [string, typeof idle][] = [
+    ["Ready to run", idle.filter(c => c.kind === "run" && !c.spec.waitsFor.length)],
+    ["Needs issues", idle.filter(c => c.kind === "issues" && !c.spec.waitsFor.length)],
+    // A spec waits for more specs than the ones before it do, so this is the order to build them in.
+    ["Waiting", idle.filter(c => c.spec.waitsFor.length).sort((a, b) => a.spec.waitsFor.length - b.spec.waitsFor.length)],
+  ]
   return (
     <Page title="Runs">
       <div className="grid grid-cols-1 gap-6">
-        <ErrorNote error={error ?? list.error} />
-        {runs?.map(run => <RunCard key={run.id} run={run} />)}
-        {runs && list.data && (
+        <ErrorNote error={error ?? listError} />
+        <Section title="In progress">{active.map(run => <RunCard key={run.id} run={run} />)}</Section>
+        <Section title="Last run">{ended.map(run => <RunCard key={run.id} run={run} />)}</Section>
+        {runs && list && (
           <>
-            <SpecSection title="Ready to run" kind="run" specs={list.data.specs} active={active} limits={list.data} />
-            <SpecSection title="Needs issues" kind="issues" specs={list.data.unplanned} active={active} limits={list.data} />
-            {!list.data.specs.length && !list.data.unplanned.length && <Empty>No open specs. Write one with /to-spec and merge it.</Empty>}
+            {groups.map(([title, cards]) => (
+              <Section key={title} title={title}>
+                {cards.map(c => <SpecCard key={`${c.spec.repo}/${c.spec.slug}`} {...c} limits={list} />)}
+              </Section>
+            ))}
+            {list.merged.map(m => <MergedSpecs key={m.repo} {...m} />)}
+            {!runs.length && !idle.length && !list.merged.length && <Empty>No open specs. Write one with /to-spec and merge it.</Empty>}
           </>
         )}
       </div>
@@ -53,17 +79,12 @@ export function RunsPage() {
   )
 }
 
-function SpecSection({ title, kind, specs, active, limits }: { title: string; kind: Run["kind"]; specs: SpecRef[]; active: Run[]; limits: SpecList }) {
-  const idle = specs.filter(s => !active.some(r => r.repo === s.repo && r.slug === s.slug))
-  if (!idle.length) return null
-  // The runner builds one spec per repo, and writes the issues of one spec.
-  const busy = (spec: SpecRef) => active.some(r => r.kind === kind && (kind === "issues" || r.repo === spec.repo))
+function Section({ title, children }: { title: string; children: ReactNode[] }) {
+  if (!children.length) return null
   return (
     <section>
       <SectionTitle>{title}</SectionTitle>
-      <div className="grid grid-cols-1 gap-2.5">
-        {idle.map(spec => <SpecCard key={`${spec.repo}/${spec.slug}`} spec={spec} kind={kind} busy={busy(spec)} limits={limits} />)}
-      </div>
+      <div className="grid grid-cols-1 gap-2.5">{children}</div>
     </section>
   )
 }
@@ -71,66 +92,98 @@ function SpecSection({ title, kind, specs, active, limits }: { title: string; ki
 function RunCard({ run }: { run: Run }) {
   const now = useNow()
   const [stopping, setStopping] = useState(false)
-  const [shown, setShown] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
   const done = run.issues.filter(i => i.state === "done").length
   const writing = run.kind === "issues"
   const [label, tone] = run.outcome ? OUTCOMES[run.outcome] : ([run.stopping ? "Stopping" : writing ? "Writing issues" : "Running", "brand"] as const)
-  const issue = run.issues.find(i => i.id === shown)
+  const claimed = run.endedAt ? null : run.issues.find(i => i.state === "claimed")
   return (
-    <article className="rounded-lg border border-line bg-card p-4 shadow-card">
+    <article className={CARD}>
       <div className="flex items-start gap-2.5">
-        <h2 className="min-w-0 flex-1 font-semibold break-words text-strong">{run.title}</h2>
+        <h3 className="min-w-0 flex-1 font-semibold break-words text-strong">{run.title}</h3>
         <Badge tone={tone}>{label}</Badge>
       </div>
-      {/* The line below says the same in words. */}
-      {!writing && (
-        <div aria-hidden className="mt-3 h-1.5 overflow-hidden rounded-full bg-wash-strong">
-          <div style={{ width: `${(100 * done) / (run.issues.length || 1)}%` }} className="h-full rounded-full bg-brand" />
-        </div>
-      )}
       <p className="mt-1 text-sm text-dim tabular-nums">
         {!writing && `${done} of ${run.issues.length} done · `}
         {writing && run.outcome === "finished" && `${run.issues.length} issues written · `}
         {duration((run.endedAt ?? now) - run.startedAt)} · about {dollars(run.cost)} of {dollars(run.maxCost)}
       </p>
-      {run.reason && <p className="mt-3 max-h-60 overflow-y-auto rounded-md bg-subtle p-3 text-sm break-words whitespace-pre-wrap">{run.reason}</p>}
-      <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
-        {run.prUrl && (
-          <a href={run.prUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-sm font-semibold text-brand-text underline underline-offset-3">
-            <GitPullRequest className="size-4" />
-            Pull request
-          </a>
+      {claimed && <p className="truncate text-sm text-dim">Now: {claimed.title}</p>}
+      {/* The line above says the same in words. */}
+      {!writing && !run.endedAt && (
+        <div aria-hidden className="mt-3 h-1.5 overflow-hidden rounded-full bg-raised">
+          <div style={{ width: `${(100 * done) / (run.issues.length || 1)}%` }} className="h-full rounded-full bg-brand" />
+        </div>
+      )}
+      {run.reason && <p className={`mt-3 text-sm break-words whitespace-pre-wrap text-dim ${run.issues.length ? "line-clamp-6" : ""}`}>{run.reason}</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
+        {(run.issues.length > 0 || run.activity.length > 0) && (
+          <Button size="sm" onClick={() => setOpen(true)}>
+            <ListChecks className="size-3.5" />
+            Details
+          </Button>
         )}
         {!run.endedAt && (
-          <Button size="sm" variant="danger" disabled={run.stopping} onClick={() => setStopping(true)}>
+          <Button size="sm" variant="ghost" disabled={run.stopping} onClick={() => setStopping(true)}>
             <Square className="size-3.5" />
             Stop
           </Button>
         )}
+        {run.prUrl && <a href={run.prUrl} target="_blank" rel="noreferrer" className={`px-2 ${LINK}`}>Pull request</a>}
       </div>
-      {run.activity.length > 0 && (
-        <div role="log" aria-label="Activity" className="mt-3 overflow-hidden rounded-md bg-subtle p-3 font-mono text-xs text-dim">
-          {run.activity.map((line, i) => <div key={i} className="truncate">{line}</div>)}
-        </div>
-      )}
-      <ul className="mt-3 border-t border-line pt-1.5 empty:hidden">
-        {run.issues.map(i => (
-          <li key={i.id}>
-            <Pressable onClick={() => setShown(i.id)} className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-1 py-1.5 text-sm hover:bg-wash">
-              <IssueIcon issue={i} live={!run.endedAt} />
-              <span className={`min-w-0 flex-1 break-words ${i.state === "done" ? "text-dim" : "text-strong"}`}>{i.title}</span>
-              {i.state !== "done" && i.attempts.length > 0 && <Badge tone="danger">{i.attempts.length} failed</Badge>}
-            </Pressable>
-          </li>
-        ))}
-      </ul>
-      <Sheet open={Boolean(issue)} onOpenChange={open => !open && setShown(null)} title={issue?.title ?? ""} wide>
-        {issue && <IssueDetail key={issue.id} run={run} issue={issue} onDone={() => setShown(null)} />}
-      </Sheet>
+      <RunDetails run={run} open={open} onOpenChange={setOpen} />
       <Sheet open={stopping} onOpenChange={setStopping} title="Stop this run?">
         <StopForm run={run} onDone={() => setStopping(false)} />
       </Sheet>
     </article>
+  )
+}
+
+/** The issues of a run. One that is tapped takes the place of the list. */
+function RunDetails({ run, open, onOpenChange }: { run: Run; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [shown, setShown] = useState<string | null>(null)
+  const issue = run.issues.find(i => i.id === shown)
+  const back = () => setShown(null)
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={next => {
+        if (next) back()
+        onOpenChange(next)
+      }}
+      title={issue?.title ?? run.title}
+      wide
+      aside={issue && <Button size="icon" variant="ghost" aria-label="All issues" onClick={back}><ArrowLeft className="size-4" /></Button>}
+    >
+      {issue ? (
+        <IssueDetail key={issue.id} run={run} issue={issue} onDone={back} />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 pt-1">
+          {run.reason && <p className="text-sm break-words whitespace-pre-wrap">{run.reason}</p>}
+          {run.issues.length > 0 && (
+            <ul className="divide-y divide-line rounded-lg border border-line bg-card">
+              {run.issues.map(i => (
+                <li key={i.id} className="group">
+                  <Pressable onClick={() => setShown(i.id)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-sm group-first:rounded-t-lg group-last:rounded-b-lg hover:bg-wash">
+                    <IssueIcon issue={i} live={!run.endedAt} />
+                    <span className={`min-w-0 flex-1 break-words ${i.state === "done" ? "text-dim" : "font-medium text-strong"}`}>{i.title}</span>
+                    {i.state !== "done" && i.attempts.length > 0 && <Badge tone="danger">{i.attempts.length} failed</Badge>}
+                  </Pressable>
+                </li>
+              ))}
+            </ul>
+          )}
+          {run.activity.length > 0 && (
+            <section>
+              <SectionTitle>Activity</SectionTitle>
+              <div role="log" aria-label="Activity" className="overflow-hidden rounded-md bg-subtle p-3 font-mono text-xs text-dim">
+                {run.activity.map((line, i) => <div key={i} className="truncate">{line}</div>)}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </Sheet>
   )
 }
 
@@ -201,22 +254,90 @@ function SpecCard({ spec, kind, busy, limits }: { spec: SpecRef; kind: Run["kind
   const now = useNow()
   const [starting, setStarting] = useState(false)
   return (
-    <article className="flex items-center gap-3 rounded-lg border border-line bg-card p-4 shadow-card">
-      <div className="min-w-0 flex-1">
-        <h3 className="font-semibold break-words text-strong">{spec.title}</h3>
-        <p className="text-sm break-words text-dim">
-          {spec.repo.split("/")[1]}
-          {kind === "run" && ` · ${spec.done} of ${spec.total} done · ${timeAgo(spec.updatedAt, now)}`}
-        </p>
-      </div>
-      <Button size="sm" disabled={busy} onClick={() => setStarting(true)}>
-        {kind === "run" ? <Play className="size-3.5" /> : <ListPlus className="size-3.5" />}
-        {kind === "run" ? "Start" : "Write issues"}
-      </Button>
+    <article className={CARD}>
+      <h3 className="font-semibold break-words text-strong">{spec.title}</h3>
+      <p className="mt-1 text-sm break-words text-dim">
+        {spec.repo.split("/")[1]}
+        {kind === "run" ? ` · ${spec.done} of ${spec.total} done · ${timeAgo(spec.updatedAt, now)}` : spec.waitsFor.length > 0 && " · Needs issues"}
+      </p>
+      {spec.waitsFor.length > 0 ? (
+        <div className="mt-3 text-sm text-dim">
+          After these merge:
+          <ul className="list-disc pl-5">{spec.waitsFor.map(title => <li key={title} className="break-words">{title}</li>)}</ul>
+        </div>
+      ) : (
+        <Button size="sm" className="mt-3" disabled={busy} onClick={() => setStarting(true)}>
+          {kind === "run" ? <Play className="size-3.5" /> : <ListPlus className="size-3.5" />}
+          {kind === "run" ? "Start" : "Write issues"}
+        </Button>
+      )}
       <Sheet open={starting} onOpenChange={setStarting} title={spec.title}>
         <StartForm spec={spec} kind={kind} limits={limits} onDone={() => setStarting(false)} />
       </Sheet>
     </article>
+  )
+}
+
+function MergedSpecs({ repo, prUrl, specs }: SpecList["merged"][number]) {
+  const [archiving, setArchiving] = useState(false)
+  return (
+    <section>
+      <SectionTitle>Merged in {repo.split("/")[1]}</SectionTitle>
+      <ul className="divide-y divide-line rounded-lg border border-line bg-card shadow-card">
+        {specs.map(s => (
+          <li key={s.slug} className="px-3.5 py-2.5 text-sm font-medium break-words text-strong">{s.title}</li>
+        ))}
+      </ul>
+      <div className="mt-2.5">
+        {prUrl ? (
+          <a href={prUrl} target="_blank" rel="noreferrer" className={LINK}>Pull request to archive specs</a>
+        ) : (
+          <Button size="sm" onClick={() => setArchiving(true)}>
+            <Archive className="size-3.5" />
+            Archive
+          </Button>
+        )}
+      </div>
+      <Sheet open={archiving} onOpenChange={setArchiving} title="Archive merged specs">
+        <ArchiveForm repo={repo} specs={specs} onDone={() => setArchiving(false)} />
+      </Sheet>
+    </section>
+  )
+}
+
+function ArchiveForm({ repo, specs, onDone }: { repo: string; specs: MergedSpec[]; onDone: () => void }) {
+  const client = useQueryClient()
+  const [kept, setKept] = useState<string[]>([])
+  const slugs = specs.map(s => s.slug).filter(slug => !kept.includes(slug))
+  const refresh = () => client.invalidateQueries({ queryKey: keys.specs })
+  const archive = useMutation({
+    mutationFn: () => api.archiveSpecs({ repo, slugs }),
+    onSuccess: async () => {
+      await refresh()
+      onDone()
+    },
+    onError: () => void refresh(),
+  })
+  return (
+    <form
+      className="grid gap-3 pt-1"
+      onSubmit={e => {
+        e.preventDefault()
+        archive.mutate()
+      }}
+    >
+      {specs.map(({ slug, title, open }) => (
+        <label key={slug} className="flex cursor-pointer items-start gap-3 text-sm">
+          <Checkbox checked={!kept.includes(slug)} onChange={e => setKept(e.target.checked ? kept.filter(k => k !== slug) : [...kept, slug])} />
+          <span className="min-w-0 break-words text-strong">
+            {title}
+            {open.length > 0 && <span className="block text-dim">Marks as done: {open.join(", ")}</span>}
+          </span>
+        </label>
+      ))}
+      <ErrorNote error={archive.error} />
+      <Button type="submit" variant="primary" disabled={!slugs.length || archive.isPending}>{archive.isPending ? "Opening" : "Open pull request"}</Button>
+    </form>
   )
 }
 

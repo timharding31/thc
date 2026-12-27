@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs or updates the spec runner on the lab server. Run as root from a copy of apps/runner,
 # after "pnpm --filter @thc/runner build": sudo box/install.sh
-# It copies loop.sh and the Claude skills from tim, so run it again after changing those. An update ends a run in progress.
+# It copies loop.sh, archive.mjs and the Claude skills from tim, so run it again after changing those. An update ends a run in progress.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 from=/home/tim
@@ -21,6 +21,7 @@ install -m 644 package.json /opt/spec-runner/
 install -m 644 dist/*.js /opt/spec-runner/dist/
 rm -f /opt/spec-runner/dist/*.test.js
 install -m 755 "$from/.claude/scripts/loop.sh" /opt/spec-runner/loop.sh
+install -m 644 "$from/.claude/skills/archive-specs/archive.mjs" /opt/spec-runner/
 [ -e /etc/spec-runner.json ] || install -m 644 box/settings.json /etc/spec-runner.json
 
 install -d -o "$user" -g "$user" "$home/.claude" "$home/.cache"

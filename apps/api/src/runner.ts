@@ -1,6 +1,6 @@
 import { request } from "node:http"
 import { text } from "node:stream/consumers"
-import type { Run, SpecList } from "@thc/runner/types"
+import type { Run, SpecList, SpecRef } from "@thc/runner/types"
 import { HermesError, isGone } from "./hermes"
 
 export type RunnerClient = ReturnType<typeof createRunnerClient>
@@ -35,10 +35,15 @@ export function createRunnerClient(socketPath: string) {
         return run ? [run] : []
       }
     },
-    // The runner is updated by hand, so it can be older than this app and leave these two out.
-    specs: async (): Promise<SpecList> => ({ unplanned: [], issuesCost: 0, ...(await call<Omit<SpecList, "unplanned" | "issuesCost">>("GET", "/specs")) }),
+    // The runner is updated by hand, so it can be older than this app and leave these out.
+    async specs(): Promise<SpecList> {
+      const list = { unplanned: [], merged: [], issuesCost: 0, ...(await call<Pick<SpecList, "specs" | "defaultCost" | "maxCost"> & Partial<SpecList>>("GET", "/specs")) }
+      const withOrder = (specs: SpecRef[]) => specs.map(s => ({ ...s, waitsFor: s.waitsFor ?? [] }))
+      return { ...list, specs: withOrder(list.specs), unplanned: withOrder(list.unplanned) }
+    },
     start: (body: { repo: string; slug: string; sha: string; maxCost: number }) => call("POST", "/start", body),
     writeIssues: (body: { repo: string; slug: string; sha: string; maxCost: number; note: string }) => call("POST", "/issues", body),
+    archive: (body: { repo: string; slugs: string[] }) => call<{ prUrl: string }>("POST", "/archive", body),
     stop: (id: string) => call("POST", "/stop", { id }),
     comment: (body: { id: string; issueId: string; text: string }) => call("POST", "/comment", body),
   }

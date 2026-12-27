@@ -83,6 +83,10 @@ On Android, the installed app appears in the share sheet. After the manifest cha
 - **A comment waits until `loop.sh` next calls Claude.** `loop.sh` fails an issue whose file has uncommitted changes.
 - **The cap is on the Claude CLI's cost estimate.** `loop.sh` checks it between issues, so a run can go past it by one issue.
 
+**Order.** List the specs that must merge first in `spec.json`, by name: `"after": ["plan-openings"]`. Runs shows the spec under Waiting, and the runner refuses to start it or write its issues, until each of those is merged. A spec is merged when main has it under `specs/archive`, or when main's copy has finished issues and nothing open but wrap-up steps such as `ship-pr`.
+
+**Archive** runs the `archive-specs` skill's script on the merged specs that you choose, and opens a pull request. Nothing changes on `main` until you merge it.
+
 Runs also lists specs that have no issues yet. **Write issues** works on one spec at a time, in a checkout of its own, so it can run during a build. It has Claude run `/to-issues`, checks the result with `loop.sh --check`, and pushes it to the spec's branch. Nothing is pushed if the check fails, if Claude changed anything outside the spec, or if it has a question. A question shows on the page; answer it in the note when you try again.
 
 To install or update it, run `pnpm --filter @thc/runner build`, copy `apps/runner` to the server, and run `sudo box/install.sh` there. An update ends the runs in progress. Approved repos and caps are in `/etc/spec-runner.json`. The first time, sign its user in:

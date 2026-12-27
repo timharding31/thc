@@ -313,6 +313,10 @@ export function createApp({
     await specRunner().writeIssues(body)
     return c.json({ ok: true }, 202)
   })
+  api.post("/specs/archive", async c => {
+    const body = z.strictObject({ repo: z.string(), slugs: z.array(z.string()).min(1) }).parse(await c.req.json())
+    return c.json(await specRunner().archive(body))
+  })
   api.post("/specs/stop", async c => {
     await specRunner().stop(z.strictObject({ id: z.string() }).parse(await c.req.json()).id)
     return c.json({ ok: true })

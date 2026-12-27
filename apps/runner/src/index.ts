@@ -8,6 +8,7 @@ const runner = createRunner({
   ...settings,
   home: process.env.STATE_DIRECTORY ?? "",
   loop: path.join(import.meta.dirname, "../loop.sh"),
+  archive: path.join(import.meta.dirname, "../archive.mjs"),
   // Ubuntu builds Node without TypeScript support, so the lab server runs the compiled files.
   claude: `${process.execPath} ${path.join(import.meta.dirname, "claude.js")}`,
   remote: repo => `https://github.com/${repo}.git`,

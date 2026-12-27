@@ -28,6 +28,10 @@ export function createRunnerServer(runner: Runner): Server {
       if (typeof value !== "string" || !value.trim()) throw new Refused(400, `${key} is missing`)
       return value
     }
+    if (route === "POST /archive") {
+      if (!Array.isArray(body.slugs)) throw new Refused(400, "slugs is missing")
+      return { prUrl: await runner.archive(text("repo"), body.slugs.map(String)) }
+    }
     if (route === "POST /start") await runner.start(text("repo"), text("slug"), text("sha"), Number(body.maxCost))
     else if (route === "POST /issues") await runner.writeIssues(text("repo"), text("slug"), text("sha"), Number(body.maxCost), String(body.note ?? "").trim())
     else if (route === "POST /stop") runner.stop(text("id"))

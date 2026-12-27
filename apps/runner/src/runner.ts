@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, r
 import path from "node:path"
 import { promisify } from "node:util"
 import { enqueue, flushComments, pending } from "./comments.ts"
-import { readActivity, readCost, readFailure, readIssues, readStream, type SpecFile } from "./spec.ts"
-import type { Issue, Outcome, Run, SpecList, SpecRef } from "./types.ts"
+import { isLanded, openIssues, readActivity, readCost, readFailure, readIssues, readStream, type SpecFile, WRAP_UP } from "./spec.ts"
+import type { Issue, MergedSpec, Outcome, Run, SpecList, SpecRef } from "./types.ts"
 
 const exec = promisify(execFile)
 
@@ -12,6 +12,8 @@ export interface RunnerConfig {
   /** Holds the checkouts, logs, waiting comments and the record of each slot's last run. */
   home: string
   loop: string
+  /** The script of the archive-specs skill. */
+  archive: string
   /** What loop.sh runs in place of `claude`. It splits this at spaces. */
   claude: string
   defaultCost: number
@@ -36,10 +38,16 @@ const ATTEMPTS = 3
 const ISSUES_COST = 20
 /** The slot that writes issues. The others are named after their repo, which always has "--" in it. */
 const ISSUES = "issues"
+/** The branches of the pull requests that archive specs start with this. */
+const ARCHIVE = "archive-specs-"
 const SLUG = /^[a-zA-Z0-9][\w.-]{0,99}$/
 
 const nameOf = (repo: string) => repo.replace("/", "--")
 const recordOf = (config: RunnerConfig, slot: string) => path.join(config.home, "runs", `${slot}.json`)
+
+function refuseWaiting({ waitsFor }: SpecRef) {
+  if (waitsFor.length) throw new Refused(409, `This spec waits until these have merged: ${waitsFor.join(", ")}`)
+}
 
 /** Does one job at a time, and remembers the last one. Its checkouts belong to it alone. */
 function createSlot(config: RunnerConfig, name: string, checkouts: string) {
@@ -104,52 +112,87 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
 
   const readSpec = async (repo: string, slug: string, sha: string) => JSON.parse(await git(repo, "show", `${sha}:specs/${slug}/spec.json`)) as SpecFile
 
-  async function specsOf(repo: string): Promise<{ ready: SpecRef[]; unplanned: SpecRef[] }> {
+  async function specsOf(repo: string): Promise<{ ready: SpecRef[]; unplanned: SpecRef[]; merged: MergedSpec[]; closed: Set<string> }> {
     const list = (...args: string[]) => git(repo, "for-each-ref", ...args, "refs/remotes/origin")
-    const [refs, merged] = await Promise.all([
+    const [refs, mergedRefs, head] = await Promise.all([
       list("--format=%(refname:lstrip=3) %(objectname) %(committerdate:unix)"),
       list("--merged=origin/HEAD", "--format=%(refname:lstrip=3)").then(names => new Set(names.split("\n"))),
+      git(repo, "log", "-1", "--format=%H %ct", "origin/HEAD"),
     ])
-    const unplanned: SpecRef[] = []
-    const openIn = (spec: SpecFile | null) => spec?.issues?.some(i => i.status !== "done") ?? false
-    const found = await Promise.all(
-      refs.split("\n").map(async line => {
-        const [slug, sha, updatedAt] = line.split(" ")
-        // Most branches hold no spec of their own name.
-        const spec = SLUG.test(slug) ? await readSpec(repo, slug, sha).catch(() => null) : null
-        if (spec && !spec.issues?.length && !merged.has(slug)) unplanned.push({ repo, slug, title: spec.title ?? slug, sha, updatedAt: Number(updatedAt), done: 0, total: 0 })
-        if (!openIn(spec)) return null
-        // A merged branch is either fresh from main, or left over from a finished spec that main has since archived.
-        if (merged.has(slug) && !openIn(await readSpec(repo, slug, "origin/HEAD").catch(() => null))) return null
-        const issues = readIssues(spec!)
-        const done = issues.filter(i => i.state === "done").length
-        return { repo, slug, title: spec?.title ?? slug, sha, updatedAt: Number(updatedAt), done, total: issues.length }
-      }),
-    )
-    const ready = found.filter(s => s !== null)
+    const [mainSha, mainUpdatedAt] = head.split(" ")
+    const namesIn = async (dir: string) => (await git(repo, "ls-tree", "--name-only", `${mainSha}:${dir}`).catch(() => "")).split("\n").filter(name => SLUG.test(name))
+    const readAll = async (at: { slug: string; sha: string; updatedAt: number }[]) =>
+      // Most branches hold no spec of their own name.
+      (await Promise.all(at.map(async ref => ({ ...ref, spec: SLUG.test(ref.slug) ? await readSpec(repo, ref.slug, ref.sha).catch(() => null) : null }))))
+        .flatMap(({ spec, ...ref }) => (spec ? [{ ...ref, spec }] : []))
+    const [archived, onMain, onBranches] = await Promise.all([
+      namesIn("specs/archive"),
+      namesIn("specs").then(names => readAll(names.map(slug => ({ slug, sha: mainSha, updatedAt: Number(mainUpdatedAt) })))),
+      readAll(refs.split("\n").map(line => line.split(" ")).map(([slug, sha, updatedAt]) => ({ slug, sha, updatedAt: Number(updatedAt) }))),
+    ])
+    const main = new Map(onMain.map(s => [s.slug, s.spec]))
+    const landed = new Set(onMain.filter(s => isLanded(s.spec)).map(s => s.slug))
+
+    const ready = onBranches.filter(({ slug, spec }) => {
+      if (!openIssues(spec).length) return false
+      if (landed.has(slug) && openIssues(spec).every(i => WRAP_UP.has(i.id))) return false
+      // A merged branch is either fresh from main, or left over from a finished spec that main has since archived.
+      return !mergedRefs.has(slug) || openIssues(main.get(slug)).length > 0
+    })
     // A spec on main is taken when a branch of its name has issues, or has commits that main lacks.
-    const taken = new Set([...ready.map(s => s.slug), ...refs.split("\n").map(line => line.split(" ")[0]).filter(name => !merged.has(name))])
-    const [sha, updatedAt] = (await git(repo, "log", "-1", "--format=%H %ct", "origin/HEAD")).split(" ")
-    const names = (await git(repo, "ls-tree", "--name-only", `${sha}:specs`).catch(() => "")).split("\n")
-    await Promise.all(
-      names.filter(slug => SLUG.test(slug) && !taken.has(slug)).map(async slug => {
-        const spec = await readSpec(repo, slug, sha).catch(() => null)
-        if (spec && !spec.issues?.length) unplanned.push({ repo, slug, title: spec.title ?? slug, sha, updatedAt: Number(updatedAt), done: 0, total: 0 })
-      }),
-    )
-    return { ready, unplanned: unplanned.sort((a, b) => a.title.localeCompare(b.title)) }
+    const taken = new Set([...ready.map(s => s.slug), ...refs.split("\n").map(line => line.split(" ")[0]).filter(name => !mergedRefs.has(name))])
+    const unplanned = [...onBranches.filter(s => !mergedRefs.has(s.slug)), ...onMain.filter(s => !taken.has(s.slug))].filter(s => !s.spec.issues?.length)
+
+    const closed = new Set([...archived, ...landed])
+    for (const { slug } of ready) closed.delete(slug)
+    const known = new Map([...onMain, ...onBranches].map(s => [s.slug, s.spec]))
+    /** Every unmerged spec that must merge first, so a spec always waits for more than the ones before it. */
+    const waitsFor = (slug: string) => {
+      const found = new Set<string>()
+      const visit = (name: string) => {
+        for (const before of known.get(name)?.after ?? []) {
+          if (closed.has(before) || before === slug || found.has(before)) continue
+          found.add(before)
+          visit(before)
+        }
+      }
+      visit(slug)
+      return [...found].map(name => known.get(name)?.title ?? name)
+    }
+    const toRef = ({ slug, sha, updatedAt, spec }: (typeof onMain)[number]): SpecRef => {
+      const total = spec.issues?.length ?? 0
+      return { repo, slug, title: spec.title ?? slug, sha, updatedAt, done: total - openIssues(spec).length, total, waitsFor: waitsFor(slug) }
+    }
+    return {
+      ready: ready.map(toRef),
+      unplanned: unplanned.map(toRef).sort((a, b) => a.title.localeCompare(b.title)),
+      merged: onMain.filter(s => closed.has(s.slug)).map(({ slug, spec }) => ({ slug, title: spec.title ?? slug, open: openIssues(spec).map(i => i.title) })),
+      closed,
+    }
+  }
+
+  /** The specs of each repo that are merged or archived, as last listed. */
+  const closedSpecs = new Map<string, Set<string>>()
+
+  const archivePr = async (repo: string) => {
+    const { stdout } = await exec("gh", ["pr", "list", "--repo", repo, "--state", "open", "--limit", "200", "--json", "url,headRefName"])
+    return (JSON.parse(stdout) as { url: string; headRefName: string }[]).find(pr => pr.headRefName.startsWith(ARCHIVE))?.url ?? null
   }
 
   async function specs(): Promise<SpecList> {
     const lists = await Promise.all(
       Object.keys(config.repos).map(async repo => {
         await fetch(repo)
-        return specsOf(repo)
+        const found = await specsOf(repo)
+        closedSpecs.set(repo, found.closed)
+        const prUrl = found.merged.length ? await archivePr(repo).catch(err => (console.error("pull request lookup failed", (err as Error).message), null)) : null
+        return { ...found, repo, prUrl }
       }),
     )
     return {
       specs: lists.flatMap(l => l.ready).sort((a, b) => b.updatedAt - a.updatedAt),
       unplanned: lists.flatMap(l => l.unplanned),
+      merged: lists.filter(l => l.merged.length).map(({ repo, prUrl, merged }) => ({ repo, prUrl, specs: merged })),
       defaultCost: config.defaultCost,
       issuesCost: Math.min(ISSUES_COST, config.maxCost),
       maxCost: config.maxCost,
@@ -225,8 +268,11 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
       if (!tip) throw new Refused(404, "No such branch")
       if (tip !== sha) throw new Refused(409, "The branch has changed. Check the spec again before you start it.")
       const spec = await readSpec(repo, slug, sha).catch(() => null)
-      const open = spec?.issues?.filter(i => i.status !== "done") ?? []
+      const open = openIssues(spec)
       if (!open.length) throw new Refused(409, "This spec has no open issues")
+      const listed = (await specsOf(repo)).ready.find(s => s.slug === slug)
+      if (!listed) throw new Refused(409, "This spec is already merged")
+      refuseWaiting(listed)
       await checkout(repo, slug, sha, true)
       // loop.sh counts failures from earlier runs too, so each start allows a few more.
       const limit = ATTEMPTS + Math.max(...open.map(i => i.attempts?.length ?? 0))
@@ -258,6 +304,7 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
       const spec = (await specsOf(repo)).unplanned.find(s => s.slug === slug)
       if (!spec) throw new Refused(409, "This spec already has issues, or is gone")
       if (spec.sha !== sha) throw new Refused(409, "The spec's branch has changed. Check the spec again.")
+      refuseWaiting(spec)
       const asked = run?.kind === "issues" && run.repo === repo && run.slug === slug ? run.reason : null
       await checkout(repo, slug, sha, false)
       return { title: spec.title, job: r => runToIssues(r, sha, note, asked) }
@@ -287,6 +334,37 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     await git(r.repo, "commit", "--quiet", "-m", `specs: write the issues of ${r.slug}`)
     await git(r.repo, "push", "--quiet", "origin", `HEAD:refs/heads/${r.slug}`)
     return ["finished", null]
+  }
+
+  /** Moves merged specs to specs/archive on a new branch, and returns the pull request. */
+  async function archive(repo: string, slugs: string[]): Promise<string> {
+    if (!Object.hasOwn(config.repos, repo)) throw new Refused(403, "This repo is not approved for runs")
+    if (!slugs.length) throw new Refused(400, "Choose a spec to archive")
+    if (starting || (run && !run.endedAt)) throw new Refused(409, "Issues are being written for a spec. Try again when that ends.")
+    starting = true
+    try {
+      await fetch(repo)
+      const { merged } = await specsOf(repo)
+      const chosen = merged.filter(s => slugs.includes(s.slug))
+      if (chosen.length !== new Set(slugs).size) throw new Refused(409, "The list of merged specs has changed. Check it again.")
+      if (await archivePr(repo)) throw new Refused(409, "A pull request that archives specs is already open")
+      const branch = `${ARCHIVE}${Date.now()}`
+      await checkout(repo, branch, await git(repo, "rev-parse", "origin/HEAD"), false)
+      const { stdout } = await exec(process.execPath, [config.archive, "move", ...chosen.map(s => s.slug)], { cwd: dirOf(repo) })
+      const { otherReferences } = JSON.parse(stdout) as { otherReferences: string[] }
+      await git(repo, "add", "--all", "--", "specs")
+      await git(repo, "commit", "--quiet", "-m", "specs: archive merged specs")
+      await git(repo, "push", "--quiet", "origin", `HEAD:refs/heads/${branch}`)
+      const body = [
+        "Moves these merged specs to `specs/archive`:",
+        chosen.map(s => `- ${s.slug}${s.open.length ? ` (marks as done: ${s.open.join(", ")})` : ""}`).join("\n"),
+        otherReferences.length && `These lines still name the old path:\n\n\`\`\`\n${otherReferences.slice(0, 50).map(line => line.slice(0, 200)).join("\n")}\n\`\`\``,
+      ].filter(Boolean).join("\n\n")
+      const created = await exec("gh", ["pr", "create", "--repo", repo, "--head", branch, "--title", "Archive merged specs", "--body", body])
+      return created.stdout.trim()
+    } finally {
+      starting = false
+    }
   }
 
   /** Commits and pushes the spec's final state: loop.sh leaves its last write uncommitted. */
@@ -358,6 +436,8 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     specs,
     start,
     writeIssues,
+    archive,
+    isClosed: (r: Run) => closedSpecs.get(r.repo)?.has(r.slug) ?? false,
     stop,
     comment,
     /** Records a run that a restart cut short. */
@@ -386,6 +466,8 @@ export function createRunner(config: RunnerConfig) {
   function runs(): Run[] {
     const all = slots.map(s => s.current()).filter(r => r !== null)
     return all
+      // The last run of a merged spec needs nothing more from the user.
+      .filter(r => !r.endedAt || !issues.isClosed(r))
       .filter(r => r.kind === "run" || !all.some(b => b.kind === "run" && b.repo === r.repo && b.slug === r.slug && b.startedAt > r.startedAt))
       .sort((a, b) => Number(Boolean(a.endedAt)) - Number(Boolean(b.endedAt)) || b.startedAt - a.startedAt)
   }
@@ -406,6 +488,7 @@ export function createRunner(config: RunnerConfig) {
       await slot.start(repo, slug, sha, maxCost)
     },
     writeIssues: issues.writeIssues,
+    archive: issues.archive,
     stop: (id: string) => slotOf(id).stop(id),
     comment: async (id: string, issueId: string, text: string) => slotOf(id).comment(id, issueId, text),
     /** Call it before accepting requests. */
