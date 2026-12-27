@@ -308,6 +308,11 @@ export function createApp({
     inbox.resolve(suggestionId(body.repo, body.slug))
     return c.json({ ok: true }, 202)
   })
+  api.post("/specs/issues", async c => {
+    const body = z.strictObject({ repo: z.string(), slug: z.string(), sha: z.string(), maxCost: z.number(), note: z.string().max(8000) }).parse(await c.req.json())
+    await specRunner().writeIssues(body)
+    return c.json({ ok: true }, 202)
+  })
   api.post("/specs/stop", async c => {
     await specRunner().stop(z.strictObject({ id: z.string() }).parse(await c.req.json()).id)
     return c.json({ ok: true })

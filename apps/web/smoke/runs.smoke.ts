@@ -10,7 +10,7 @@ import { openSmoke } from "./open"
 
 const issue = { outcome: null, attempts: [] }
 const base: Run = {
-  id: "1", repo: "me/app", slug: "plan-openings", title: "Plan openings", startedAt: Date.now() / 1000 - 4000, endedAt: null, stopping: false, outcome: null, reason: null,
+  id: "1", kind: "run", repo: "me/app", slug: "plan-openings", title: "Plan openings", startedAt: Date.now() / 1000 - 4000, endedAt: null, stopping: false, outcome: null, reason: null,
   cost: 8.2, maxCost: 30, prUrl: null, activity: ["Bash  pnpm test", "<b>not markup</b>"],
   issues: [
     { ...issue, id: "a", title: "Read the doors", state: "done", outcome: "Doors are read from the plan" },
@@ -20,7 +20,8 @@ const base: Run = {
 }
 const list: SpecList = {
   specs: [{ repo: "me/app", slug: "plan-openings", title: "Plan openings", sha: "abcdef1234", updatedAt: Date.now() / 1000 - 90, done: 1, total: 3 }],
-  defaultCost: 50, maxCost: 100,
+  unplanned: [{ repo: "me/app", slug: "room-realism", title: "Room realism", sha: "fedcba9876", updatedAt: Date.now() / 1000, done: 0, total: 0 }],
+  defaultCost: 50, issuesCost: 20, maxCost: 100,
 }
 let run: Run | null
 let posts: unknown[]
@@ -34,6 +35,7 @@ beforeEach(async () => {
     if (req.method === "POST") {
       posts.push([req.url, JSON.parse(await text(req))])
       if (req.url === "/start") run = base
+      if (req.url === "/issues") run = { ...base, id: "2", kind: "issues", title: "Room realism", issues: [], endedAt: Date.now() / 1000, outcome: "stuck", reason: "Which rooms have daylight?" }
       if (req.url === "/stop") run = { ...base, activity: [], endedAt: Date.now() / 1000, outcome: "stuck", reason: "Tests failed", prUrl: "https://github.com/me/app/pull/1" }
     }
     res.end(JSON.stringify(req.url === "/run" ? { run } : req.url === "/specs" ? list : { ok: true }))
@@ -71,5 +73,21 @@ it("starts a spec, comments on an issue and stops the run", async () => {
     ["/comment", { id: "1", issueId: "b", text: "Use the arc from the plan" }],
     ["/stop", { id: "1" }],
   ])
+  expect(errors).toEqual([])
+})
+
+it("has issues written for a spec, and shows what Claude asks", async () => {
+  const { page, errors } = smoke
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/runs")
+  await page.getByRole("button", { name: "Write issues" }).click()
+  const sheet = page.getByRole("dialog", { name: "Room realism" })
+  await sheet.getByLabel("Note").fill("Keep the built-ins")
+  await sheet.getByRole("button", { name: "Write issues" }).click()
+  await page.getByText("Which rooms have daylight?").waitFor()
+  await page.getByRole("dialog").waitFor({ state: "detached" })
+  // The spec is still there to try again with an answer.
+  await page.getByRole("button", { name: "Write issues" }).waitFor()
+  expect(posts).toEqual([["/issues", { repo: "me/app", slug: "room-realism", sha: "fedcba9876", maxCost: 20, note: "Keep the built-ins" }]])
   expect(errors).toEqual([])
 })

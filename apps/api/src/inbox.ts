@@ -157,10 +157,11 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       return added
     },
     /** Reports a run that ended, once. The user already knows about a run that they stopped. */
-    async runEnded({ id, title, outcome, reason, prUrl }: Run) {
+    async runEnded({ id, kind, title, outcome, reason, prUrl, issues }: Run) {
       if (!outcome || outcome === "stopped") return
       const finished = outcome === "finished"
-      const summary = (finished ? (prUrl ? "Finished. The pull request is ready." : "Finished, but there is no pull request.") : (reason ?? "The run stopped before it finished")).slice(0, 240)
+      const done = kind === "issues" ? `Ready to run, with ${issues.length} issues.` : prUrl ? "Finished. The pull request is ready." : "Finished, but there is no pull request."
+      const summary = (finished ? done : (reason ?? "The run stopped before it finished")).slice(0, 240)
       const itemId = `ended:${id}`
       if (!insert.run(itemId, "worth_seeing", finished ? "finished" : "failed", "", "runner", title, summary, null, now()).changes) return
       bus.emit({ type: "inbox" })

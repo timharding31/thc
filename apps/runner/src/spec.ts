@@ -42,3 +42,39 @@ export function readFailure(log: string): string | null {
 /** The last lines of what the agent did. */
 export const readActivity = (log: string, count = 8) =>
   log.split("\n").filter(line => /^ [│◆✔✖⚠⋯] /.test(line)).slice(-count).map(line => line.replace(/^ │ /, "").trim())
+
+/** What `claude --output-format stream-json` has printed so far. */
+export function readStream(log: string, count = 8) {
+  let cost = 0
+  let result: { text: string; subtype: string; failed: boolean } | null = null
+  const activity: string[] = []
+  for (const line of log.split("\n")) {
+    if (!line.startsWith("{")) continue
+    let event: StreamEvent
+    try {
+      event = JSON.parse(line) as StreamEvent
+    } catch {
+      // Claude is halfway through writing this line.
+      continue
+    }
+    if (event.type === "result") {
+      cost = event.total_cost_usd ?? 0
+      result = { text: event.result ?? "", subtype: event.subtype ?? "", failed: event.is_error ?? false }
+    }
+    if (event.type !== "assistant") continue
+    for (const part of event.message?.content ?? []) {
+      if (part.type === "text" && part.text) activity.push(part.text)
+      if (part.type === "tool_use") activity.push([part.name, part.input?.description ?? part.input?.file_path ?? part.input?.pattern ?? part.input?.command].filter(Boolean).join("  "))
+    }
+  }
+  return { cost, result, activity: activity.slice(-count).map(a => a.replace(/\s+/g, " ").slice(0, 200)) }
+}
+
+interface StreamEvent {
+  type: string
+  subtype?: string
+  result?: string
+  is_error?: boolean
+  total_cost_usd?: number
+  message?: { content?: { type: string; text?: string; name?: string; input?: Record<string, string | undefined> }[] }
+}
