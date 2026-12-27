@@ -106,6 +106,7 @@ beforeEach(() => {
   const config: Config = {
     port: 0, host: "", hermesUrl: "", hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [ME], devNoAuth: false,
     dbPath: ":memory:", memoryDir: path.join(dir, "memories"), mediaRoots: [path.join(dir, "media")], uploadDir: path.join(dir, "media"), webDist: dir, pushContact: "https://example.com",
+    runnerSocket: path.join(dir, "runner.sock"), socket: "",
     complete: null,
   }
   const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async (n: Notification) => (sent.push(n), 1) }
@@ -824,6 +825,82 @@ describe("mcp", () => {
   })
 })
 
+describe("spec runs", () => {
+  const spec = { repo: "me/app", slug: "demo", title: "Demo", sha: "abc", updatedAt: 1, done: 0, total: 2 }
+  const ended = { id: "7", repo: "me/app", slug: "demo", title: "Demo", endedAt: 2, outcome: "stuck", reason: "Tests failed", prUrl: null }
+  let run: object | null
+  let calls: { url?: string; body: unknown }[]
+  let refuse: string | null
+  beforeEach(async () => {
+    run = null
+    calls = []
+    refuse = null
+    const fake = createServer(async (req, res) => {
+      if (req.method === "POST") calls.push({ url: req.url, body: JSON.parse(await text(req)) })
+      const body = refuse ? { error: refuse } : req.url === "/run" ? { run } : req.url === "/specs" ? { specs: [spec], defaultCost: 50, maxCost: 100 } : { ok: true }
+      res.writeHead(refuse ? 409 : 200).end(JSON.stringify(body))
+    }).listen(path.join(dir, "runner.sock"))
+    onTestFinished(() => void fake.close())
+    await once(fake, "listening")
+  })
+  const tool = async (name: string, args: unknown) => {
+    const res = await server.app.request("/mcp", {
+      method: "POST",
+      headers: { Authorization: "Bearer tok", "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    })
+    return JSON.stringify(await res.json())
+  }
+  const start = { repo: "me/app", slug: "demo", sha: "abc", maxCost: 20 }
+
+  it("lets the user start a run, and passes on why the runner refused", async () => {
+    expect((await call("POST", "/api/specs/start", start)).status).toBe(202)
+    expect(calls).toEqual([{ url: "/start", body: start }])
+    refuse = "Another run is in progress"
+    const res = await call("POST", "/api/specs/start", start)
+    expect([res.status, await res.json()]).toMatchObject([409, { error: refuse }])
+  })
+  it("lets Hermes suggest a run, which stays a suggestion until the user starts it", async () => {
+    expect(await tool("spec_runs", {})).toContain("demo")
+    const ask = { repo: "me/app", spec: "demo", why: "It is next on the roadmap" }
+    expect(await tool("suggest_run", ask)).toContain("Added")
+    expect(await tool("suggest_run", ask)).toContain("Already")
+    expect(await tool("suggest_run", { ...ask, spec: "other" })).toContain("No such spec")
+    expect(calls).toEqual([])
+    expect(await inbox()).toMatchObject([{ kind: "run", resolvedAt: null }])
+    await call("POST", "/api/specs/start", start)
+    expect((await inbox())[0].resolvedAt).not.toBeNull()
+    expect(await tool("suggest_run", ask)).toContain("Added")
+    expect(await inbox()).toMatchObject([{ resolvedAt: null }])
+  })
+  it("reports a run that ended once, unless the user stopped it", async () => {
+    await server.checkRun()
+    run = { ...ended, endedAt: null, outcome: null }
+    await server.checkRun()
+    run = { ...ended, id: "6", outcome: "stopped" }
+    await server.checkRun()
+    expect(sent).toEqual([])
+    run = ended
+    await server.checkRun()
+    await server.checkRun()
+    expect(sent).toMatchObject([{ title: "Demo", body: "Tests failed", url: "/runs", itemId: "ended:7" }])
+    expect(await inbox()).toMatchObject([{ kind: "failed" }])
+  })
+  it("gives Hermes no way to the user's routes, even with a forged identity", async () => {
+    const forged = (method: string, url: string) =>
+      server.machine.request(url, { method, headers: { "Tailscale-User-Login": ME, "X-THC": "1", "Content-Type": "application/json" }, ...(method === "POST" && { body: JSON.stringify(start) }) })
+    for (const url of ["/api/specs/start", "/api/webhooks/hermes/../../specs/start", "/api/webhooks/hermes/%2e%2e/%2e%2e/specs/start", "//api/specs/start"]) {
+      expect((await forged("POST", url)).status).toBe(404)
+    }
+    expect((await forged("GET", "/api/threads")).status).toBe(404)
+    expect(calls).toEqual([])
+    expect((await forged("GET", "/healthz")).status).toBe(200)
+    // These two still check their own credentials.
+    expect((await forged("POST", "/mcp")).status).toBe(401)
+    expect((await forged("POST", "/api/webhooks/hermes")).status).toBe(401)
+  })
+})
+
 describe("complete and suggestions", () => {
   it("cleans raw completions and parses suggestion arrays", () => {
     expect(cleanCompletion("Can you check", " the logs?\nsecond line")).toBe(" the logs?")
@@ -885,6 +962,7 @@ describe("complete and suggestions", () => {
     const config: Config = {
       port: 0, host: "", hermesUrl: "", hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [ME], devNoAuth: false,
       dbPath: ":memory:", memoryDir: path.join(dir, "memories"), mediaRoots: [path.join(dir, "media")], uploadDir: path.join(dir, "media"), webDist: dir, pushContact: "https://example.com",
+    runnerSocket: path.join(dir, "runner.sock"), socket: "",
       complete: { url: baseUrl, key: "secret", model: "fast-model" },
     }
     const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async () => 0 }

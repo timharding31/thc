@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Badge, Button, Sheet, Textarea } from "@thc/ui"
-import { BookmarkPlus, Check, Lightbulb, X } from "lucide-react"
+import { BookmarkPlus, Check, Lightbulb, ListChecks, X } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate } from "react-router"
 import { api, type InboxItem } from "../lib/api"
@@ -11,15 +11,17 @@ import { ApprovalCard, ClarifyCard } from "./Prompts"
 /** `idea` is the title of the idea this item's thread came from. */
 export function InboxCard({ item, idea, compact = false }: { item: InboxItem; idea?: string; compact?: boolean }) {
   const now = useNow()
+  const navigate = useNavigate()
   const [teaching, setTeaching] = useState(false)
   const resolve = useMutation({ mutationFn: () => api.resolveInbox(item.id) })
   const open = item.bucket === "needs_you" && !item.resolvedAt
   const live = open && item.prompt && item.runId
-  const thread = item.platform === "cron" || !item.sessionId ? null : `/t/${item.sessionId}`
+  const runner = item.platform === "runner"
+  const thread = runner ? "/runs" : item.platform === "cron" || !item.sessionId ? null : `/t/${item.sessionId}`
   return (
     <article className={`rounded-lg border bg-card p-4 shadow-card ${open ? "border-need" : "border-line"} ${item.resolvedAt ? "py-3" : ""}`}>
       <div className="flex items-center gap-2.5">
-        {item.idea ? <Lightbulb className="size-5 text-brand-text" /> : <Avatar personaId={item.personaId} className="size-7" />}
+        {item.idea ? <Lightbulb className="size-5 text-brand-text" /> : runner ? <ListChecks className="size-5 text-brand-text" /> : <Avatar personaId={item.personaId} className="size-7" />}
         <div className={`min-w-0 flex-1 font-semibold text-strong ${item.idea && !item.resolvedAt ? "break-words" : "truncate"}`}>
           {thread ? <Link to={thread} className="hover:underline">{item.title}</Link> : item.title}
         </div>
@@ -50,6 +52,7 @@ export function InboxCard({ item, idea, compact = false }: { item: InboxItem; id
       {item.idea && !item.resolvedAt && <IdeaActions item={item} idea={item.idea} dismissing={resolve.isPending} onDismiss={() => resolve.mutate()} />}
       {!compact && !live && !item.resolvedAt && !item.idea && (
         <div className="mt-3 flex items-center gap-1">
+          {item.kind === "run" && <Button size="sm" variant="primary" onClick={() => void navigate("/runs")}>Open Runs</Button>}
           {open && item.platform === "signal" && <span className="flex-1 text-sm font-medium text-need">Answer in Signal</span>}
           <Button size="sm" disabled={resolve.isPending} onClick={() => resolve.mutate()}>
             <Check className="size-3.5" />

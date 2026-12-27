@@ -33,6 +33,13 @@ export interface Config {
   /** Where uploads go. Hermes must see it at the same path. Empty turns uploads off. */
   uploadDir: string
   webDist: string
+  /** The spec runner's Unix socket. Empty turns runs off. */
+  runnerSocket: string
+  /**
+   * A Unix socket for Tailscale Serve. When set, the TCP port answers only Hermes' own routes,
+   * so nothing else that can reach the port can forge the identity header. Empty leaves everything on the port.
+   */
+  socket: string
   pushContact: string
   /** Optional fast OpenAI-compatible model for inline autocomplete and reply suggestions. */
   complete: CompleteConfig | null
@@ -58,6 +65,8 @@ export function loadConfig(): Config {
     mediaRoots: (env.THC_MEDIA_ROOTS ?? "").split(",").map(s => s.trim()).filter(Boolean),
     uploadDir: env.THC_UPLOAD_DIR || "",
     webDist: env.THC_WEB_DIST || new URL("../../web/dist", import.meta.url).pathname,
+    runnerSocket: env.THC_RUNNER_SOCKET || "",
+    socket: env.THC_SOCKET || "",
     pushContact: env.THC_PUSH_CONTACT || "https://github.com/timharding31/thc",
     complete: completeUrl && completeModel ? { url: completeUrl, key: (env.THC_COMPLETE_KEY ?? "").trim(), model: completeModel } : null,
   }

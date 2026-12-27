@@ -3,6 +3,8 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { CANVAS_EXAMPLES, canvasInput, parseCanvas } from "@thc/gen-ui/canvas"
 import { CATALOG_EXAMPLES, parseSpec, renderUiInput, type ComponentName, type ParseResult } from "@thc/gen-ui/catalog"
 import { z } from "zod"
+import type { Inbox } from "./inbox"
+import type { RunnerClient } from "./runner"
 
 export const ideaInput = z.strictObject({
   idea_id: z.string().regex(/^[\w:.-]{1,120}$/).describe("Stable key. Raising the same id again does nothing."),
@@ -11,6 +13,11 @@ export const ideaInput = z.strictObject({
   target: z.string().min(1).max(80).describe("Repo name, or design-system"),
   proposal: z.string().min(1).max(8000).describe("What to change and why"),
   sources: z.array(z.strictObject({ url: z.url({ protocol: /^https?$/ }), title: z.string().min(1).max(200) })).max(10).default([]),
+})
+const suggestInput = z.strictObject({
+  repo: z.string().min(1).max(200).describe("owner/name"),
+  spec: z.string().min(1).max(100).describe("The spec's name, which is also its branch"),
+  why: z.string().min(1).max(400).describe("One or two sentences"),
 })
 export type Idea = z.infer<typeof ideaInput>
 
@@ -35,7 +42,7 @@ function reply<T>(result: ParseResult<T>, done: string, examples: (errors: strin
   return { isError: true, content: [{ type: "text" as const, text: lines.join("\n") }] }
 }
 
-function createServer(raiseIdea: (idea: Idea) => boolean): McpServer {
+function createServer(inbox: Inbox, runner: RunnerClient | null): McpServer {
   const server = new McpServer({ name: "thc", version: "0.1.0" })
   server.registerTool(
     "render_ui",
@@ -50,14 +57,34 @@ function createServer(raiseIdea: (idea: Idea) => boolean): McpServer {
   server.registerTool(
     "raise_idea",
     { description: "Put an idea for one of the user's projects in the THC inbox, for the user to discuss or dismiss.", inputSchema: ideaInput.shape },
-    args => ({ content: [{ type: "text" as const, text: raiseIdea(ideaInput.parse(args)) ? "Added to the inbox." : "Already in the inbox." }] }),
+    args => ({ content: [{ type: "text" as const, text: inbox.raiseIdea(ideaInput.parse(args)) ? "Added to the inbox." : "Already in the inbox." }] }),
+  )
+  if (!runner) return server
+  const say = (text: string, isError = false) => ({ isError, content: [{ type: "text" as const, text }] })
+  server.registerTool(
+    "spec_runs",
+    { description: "See the coding run that is in progress or ended last, and the specs that are ready to run.", inputSchema: {} },
+    async () => {
+      const [run, { specs }] = await Promise.all([runner.run(), runner.specs()])
+      return say(JSON.stringify({ run, ready: specs.map(({ repo, slug, title, done, total }) => ({ repo, spec: slug, title, done, total })) }))
+    },
+  )
+  server.registerTool(
+    "suggest_run",
+    { description: "Ask the user, in the THC inbox, to start a coding run of a spec that is ready. Only the user can start it.", inputSchema: suggestInput.shape },
+    async args => {
+      const { repo, spec, why } = suggestInput.parse(args)
+      const found = (await runner.specs()).specs.find(s => s.repo === repo && s.slug === spec)
+      if (!found) return say("No such spec is ready to run. Call spec_runs for the list.", true)
+      return say(inbox.suggestRun(found, why) ? "Added to the inbox." : "Already in the inbox.")
+    },
   )
   return server
 }
 
 /** Cards and canvases are only validated and acknowledged: the transcript keeps the call itself. Ideas go to the inbox. */
-export async function handleMcp(request: Request, raiseIdea: (idea: Idea) => boolean): Promise<Response> {
-  const server = createServer(raiseIdea)
+export async function handleMcp(request: Request, inbox: Inbox, runner: RunnerClient | null): Promise<Response> {
+  const server = createServer(inbox, runner)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(request)

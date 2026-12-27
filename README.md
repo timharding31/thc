@@ -9,6 +9,7 @@ A mobile-first web app for [Hermes Agent](https://github.com/NousResearch/hermes
 - **Canvas** pins one editable table, document or Mermaid diagram beside the thread. Edits go back to the agent as diffs.
 - **Inbox** collects approvals and questions from every session, plus long runs, scheduled jobs and ideas. Approvals and questions from this app can be answered in place.
 - **Jobs** lists Hermes' scheduled jobs. They can be run, paused and edited; Hermes creates them from a chat.
+- **Runs** starts and follows unattended coding runs of a spec, with their progress, failures, estimated cost and pull request. Hermes can read them and suggest one, but only you can start one.
 - **Memory** edits Hermes' `USER.md` and `MEMORY.md`, and refuses to overwrite a change Hermes made meanwhile.
 - **Push notifications** arrive when a run finishes or needs an answer. You can deny an approval from its notification, and allow it once if the notification shows the whole command. Both work only for approvals from this app.
 
@@ -24,6 +25,7 @@ phone ── Tailscale Serve ── apps/api ── Hermes /v1/runs, /api/sessio
 |---|---|
 | `apps/web` | React app: Vite, Tailwind, Base UI |
 | `apps/api` | Hono server: identity check, Hermes proxy, webhooks, push, MCP tools |
+| `apps/runner` | Spec runner: a separate service on the host that runs `loop.sh` |
 | `packages/gen-ui` | Card catalog, canvas model, and the protocol both sides share |
 | `packages/ui` | Theme tokens and base components |
 
@@ -32,6 +34,7 @@ phone ── Tailscale Serve ── apps/api ── Hermes /v1/runs, /api/sessio
 ## Security
 
 - Tailscale Serve sets `Tailscale-User-Login`, and the API accepts only the logins in `THC_ALLOWED_LOGINS`. **Publish the port on loopback only**, because anyone who can reach it directly can forge that header.
+- Hermes shares a Docker network with the app, so a loopback port does not keep it out. Set `THC_SOCKET` and point Tailscale Serve at that Unix socket: the port then answers only the health check, the webhooks and `/mcp`.
 - Webhooks need a valid HMAC signature and are checked for age and replay. The MCP endpoint needs a bearer token.
 - Agent output renders as markdown without raw HTML. The content security policy blocks remote images and scripts, so a prompt-injected reply cannot leak data through an image URL.
 - Files are served only from `THC_MEDIA_ROOTS`.
@@ -68,6 +71,25 @@ After `pnpm check` passes on `main`, the `deploy` job in `.github/workflows/chec
 The deploy does not restart Hermes. Restart it yourself after a change to the MCP tools.
 
 On Android, the installed app appears in the share sheet. After the manifest changes, Android can take a day to load the new one. Reinstalling the app is faster.
+
+## Spec runs
+
+`apps/runner` runs one spec at a time on the host. A spec is ready when `specs/<name>/spec.json` has open issues on a pushed branch called `<name>`. The runner checks out that branch, runs `loop.sh`, and pushes the final state. The spec's last issue opens the pull request.
+
+- **It has its own Linux user,** without sudo and with its own Docker daemon, because a run executes code that an agent wrote.
+- **Only its Unix socket reaches it.** Mount the socket's directory into THC's container and set `THC_RUNNER_SOCKET`. Without it, the app hides Runs.
+- **Whoever can change the app can start a run.** Protect `main`, and do not let Hermes deploy other commits.
+- **A start names a commit,** and the runner refuses if the branch has moved since the page showed it.
+- **A comment waits until `loop.sh` next calls Claude.** `loop.sh` fails an issue whose file has uncommitted changes.
+- **The cap is on the Claude CLI's cost estimate.** `loop.sh` checks it between issues, so a run can go past it by one issue.
+
+To install or update it, run `pnpm --filter @thc/runner build`, copy `apps/runner` to the server, and run `sudo box/install.sh` there. An update ends a run in progress. Approved repos and caps are in `/etc/spec-runner.json`. The first time, sign its user in:
+
+```bash
+sudo -iu spec-runner gh auth login
+sudo -iu spec-runner gh auth setup-git
+sudo -iu spec-runner claude     # then /login
+```
 
 ## Connect Hermes
 

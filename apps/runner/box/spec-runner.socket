@@ -1,0 +1,12 @@
+[Unit]
+Description=Lets the THC container start, stop and read spec runs
+
+[Socket]
+ListenStream=/home/tim/hermes/spec-runner/run/runner.sock
+SocketUser=tim
+SocketGroup=tim
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

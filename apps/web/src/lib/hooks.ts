@@ -15,6 +15,8 @@ export const keys = {
   suggestions: (id: string, afterId: number) => ["suggestions", id, afterId] as const,
   inbox: ["inbox"] as const,
   jobs: ["jobs"] as const,
+  run: ["run"] as const,
+  specs: ["specs"] as const,
   memory: ["memory"] as const,
   models: ["models"] as const,
 }

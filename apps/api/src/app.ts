@@ -16,12 +16,13 @@ import { personaEdit, type Config, type Persona } from "./config"
 import type { Db } from "./db"
 import { EventBus } from "./events"
 import { HermesError, type Hermes } from "./hermes"
-import { createInbox, verifySignature } from "./inbox"
+import { createInbox, suggestionId, verifySignature } from "./inbox"
 import { handleMcp } from "./mcp"
 import { resolveMedia, saveUpload } from "./media"
 import { MEMORY_FILES, MemoryConflict, MemoryInvalid, readMemory, writeMemory, type MemoryTarget } from "./memory"
 import { createPersonas } from "./personas"
 import type { Push } from "./push"
+import { createRunnerClient } from "./runner"
 import { createThreads } from "./threads"
 
 function safeEqual(a: string, b: string): boolean {
@@ -55,6 +56,7 @@ export function createApp({
   const personas = createPersonas(db, seed)
   const threads = createThreads(db, hermes, personas.all, config.mediaRoots, bus)
   const inbox = createInbox(db, hermes, threads, push, bus, settleMs)
+  const runner = config.runnerSocket ? createRunnerClient(config.runnerSocket) : null
   const suggestionCache = new Map<string, string[]>()
   const app = new Hono()
 
@@ -96,7 +98,7 @@ export function createApp({
   })
   app.all("/mcp", c => {
     if (!safeEqual(c.req.header("Authorization") ?? "", `Bearer ${config.mcpToken}`)) return c.json({ error: "Unauthorized" }, 401)
-    return handleMcp(c.req.raw, inbox.raiseIdea)
+    return handleMcp(c.req.raw, inbox, runner)
   })
 
   const api = new Hono()
@@ -119,6 +121,7 @@ export function createApp({
       hermesReachable: await hermes.healthy(),
       uploads: Boolean(config.uploadDir),
       complete: completer.enabled,
+      runs: runner !== null,
     }),
   )
   api.get("/personas/:id", c => {
@@ -292,6 +295,28 @@ export function createApp({
     return c.json({ ok: true })
   })
 
+  const specRunner = () => {
+    if (!runner) throw new HermesError(404, "Spec runs are off")
+    return runner
+  }
+  api.get("/specs", async c => c.json(await specRunner().specs()))
+  api.get("/specs/run", async c => c.json({ run: await specRunner().run() }))
+  // Only these routes start a run. Hermes can suggest one through MCP, but it reads untrusted text, so it must not start any.
+  api.post("/specs/start", async c => {
+    const body = z.strictObject({ repo: z.string(), slug: z.string(), sha: z.string(), maxCost: z.number() }).parse(await c.req.json())
+    await specRunner().start(body)
+    inbox.resolve(suggestionId(body.repo, body.slug))
+    return c.json({ ok: true }, 202)
+  })
+  api.post("/specs/stop", async c => {
+    await specRunner().stop(z.strictObject({ id: z.string() }).parse(await c.req.json()).id)
+    return c.json({ ok: true })
+  })
+  api.post("/specs/comment", async c => {
+    await specRunner().comment(z.strictObject({ id: z.string(), issueId: z.string(), text: z.string().trim().min(1).max(8000) }).parse(await c.req.json()))
+    return c.json({ ok: true })
+  })
+
   const target = (value: string): MemoryTarget => {
     if (!Object.hasOwn(MEMORY_FILES, value)) throw new HermesError(404, "No such memory file")
     return value as MemoryTarget
@@ -351,5 +376,15 @@ export function createApp({
     return serveStatic({ root, path: "index.html" })(c, next)
   })
 
-  return { app, inbox, threads, bus }
+  /** What Hermes may reach. It shares a Docker network with this server, so there it could forge the identity header. */
+  const machine = new Hono()
+  for (const route of ["/healthz", "/api/webhooks/hermes", "/mcp"]) machine.all(route, c => app.fetch(c.req.raw))
+
+  /** Tells the user when a run has ended. */
+  async function checkRun() {
+    const run = await runner?.run()
+    if (run) await inbox.runEnded(run)
+  }
+
+  return { app, machine, inbox, threads, bus, checkRun }
 }
