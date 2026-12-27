@@ -46,7 +46,7 @@ systemctl enable --now spec-runner.socket spec-runner.service
 systemctl restart spec-runner.service
 
 for _ in $(seq 30); do
-  curl -fsS -m 2 --unix-socket "$from/hermes/spec-runner/run/runner.sock" http://runner/run >/dev/null 2>&1 && { echo "The spec runner is up."; exit; }
+  curl -fsS -m 2 --unix-socket "$from/hermes/spec-runner/run/runner.sock" http://runner/runs >/dev/null 2>&1 && { echo "The spec runner is up."; exit; }
   sleep 1
 done
 echo "The spec runner does not answer. See: journalctl -u spec-runner" >&2
