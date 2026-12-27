@@ -23,6 +23,9 @@ function duration(seconds: number): string {
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
+/** Spec titles read "Name: what it covers". Other specs' cards show only the name. */
+const names = (titles: string[]) => titles.map(title => title.split(":")[0]).join(", ")
+
 const CARD = "rounded-lg border border-line bg-card p-4 shadow-card"
 const LINK = "text-sm font-medium text-brand-text underline underline-offset-3"
 
@@ -31,8 +34,9 @@ export function RunsPage() {
   const { data: runs, error } = useQuery({ queryKey: keys.runs, queryFn: api.specRuns, refetchInterval: 5000 })
   const { data: list, error: listError } = useQuery({ queryKey: keys.specs, queryFn: api.specs, refetchInterval: 60_000 })
   const active = runs?.filter(r => !r.endedAt) ?? []
-  const waiting = [...(list?.specs ?? []), ...(list?.unplanned ?? [])].filter(s => s.waitsFor.length)
-  const ended = runs?.filter(r => r.endedAt && !waiting.some(s => s.repo === r.repo && s.slug === r.slug)) ?? []
+  const blocked = [...(list?.specs ?? []), ...(list?.unplanned ?? [])].filter(s => s.waitsFor.length)
+  const ended = runs?.filter(r => r.endedAt && !blocked.some(s => s.repo === r.repo && s.slug === r.slug)) ?? []
+  const blocks = ({ repo, title }: { repo: string; title: string }) => blocked.filter(s => s.repo === repo && s.waitsFor.includes(title)).map(s => s.title)
   const activeIds = active.map(r => r.id).join()
   const client = useQueryClient()
   // A run that ends can move its spec to the other list.
@@ -54,20 +58,20 @@ export function RunsPage() {
   const groups: [string, typeof idle][] = [
     ["Ready to run", idle.filter(c => c.kind === "run" && !c.spec.waitsFor.length)],
     ["Needs issues", idle.filter(c => c.kind === "issues" && !c.spec.waitsFor.length)],
-    // A spec waits for more specs than the ones before it do, so this is the order to build them in.
-    ["Waiting", idle.filter(c => c.spec.waitsFor.length).sort((a, b) => a.spec.waitsFor.length - b.spec.waitsFor.length)],
+    // A spec that comes later has more blockers, so this is the order to build them in.
+    ["Blocked", idle.filter(c => c.spec.waitsFor.length).sort((a, b) => a.spec.waitsFor.length - b.spec.waitsFor.length)],
   ]
   return (
     <Page title="Runs">
       <div className="grid grid-cols-1 gap-6">
         <ErrorNote error={error ?? listError} />
-        <Section title="In progress">{active.map(run => <RunCard key={run.id} run={run} />)}</Section>
-        <Section title="Last run">{ended.map(run => <RunCard key={run.id} run={run} />)}</Section>
+        <Section title="In progress">{active.map(run => <RunCard key={run.id} run={run} blocks={blocks(run)} />)}</Section>
+        <Section title="Recent">{ended.map(run => <RunCard key={run.id} run={run} blocks={blocks(run)} />)}</Section>
         {runs && list && (
           <>
             {groups.map(([title, cards]) => (
               <Section key={title} title={title}>
-                {cards.map(c => <SpecCard key={`${c.spec.repo}/${c.spec.slug}`} {...c} limits={list} />)}
+                {cards.map(c => <SpecCard key={`${c.spec.repo}/${c.spec.slug}`} {...c} blocks={blocks(c.spec)} limits={list} />)}
               </Section>
             ))}
             {list.merged.map(m => <MergedSpecs key={m.repo} {...m} />)}
@@ -89,7 +93,7 @@ function Section({ title, children }: { title: string; children: ReactNode[] }) 
   )
 }
 
-function RunCard({ run }: { run: Run }) {
+function RunCard({ run, blocks }: { run: Run; blocks: string[] }) {
   const now = useNow()
   const [stopping, setStopping] = useState(false)
   const [open, setOpen] = useState(false)
@@ -104,10 +108,11 @@ function RunCard({ run }: { run: Run }) {
         <Badge tone={tone}>{label}</Badge>
       </div>
       <p className="mt-1 text-sm text-dim tabular-nums">
-        {!writing && `${done} of ${run.issues.length} done · `}
+        {!writing && `${done} of ${run.issues.length} issues done · `}
         {writing && run.outcome === "finished" && `${run.issues.length} issues written · `}
-        {duration((run.endedAt ?? now) - run.startedAt)} · about {dollars(run.cost)} of {dollars(run.maxCost)}
+        {duration((run.endedAt ?? now) - run.startedAt)} · {dollars(run.cost)} of {dollars(run.maxCost)} cap
       </p>
+      {blocks.length > 0 && <p className="text-sm break-words text-dim">Blocks {names(blocks)}</p>}
       {claimed && <p className="truncate text-sm text-dim">Now: {claimed.title}</p>}
       {/* The line above says the same in words. */}
       {!writing && !run.endedAt && (
@@ -167,7 +172,7 @@ function RunDetails({ run, open, onOpenChange }: { run: Run; open: boolean; onOp
                   <Pressable onClick={() => setShown(i.id)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-sm group-first:rounded-t-lg group-last:rounded-b-lg hover:bg-wash">
                     <IssueIcon issue={i} live={!run.endedAt} />
                     <span className={`min-w-0 flex-1 break-words ${i.state === "done" ? "text-dim" : "font-medium text-strong"}`}>{i.title}</span>
-                    {i.state !== "done" && i.attempts.length > 0 && <Badge tone="danger">{i.attempts.length} failed</Badge>}
+                    {i.state !== "done" && i.attempts.length > 0 && <Badge tone="danger">{i.attempts.length} failed {i.attempts.length === 1 ? "attempt" : "attempts"}</Badge>}
                   </Pressable>
                 </li>
               ))}
@@ -241,7 +246,7 @@ function IssueDetail({ run, issue, onDone }: { run: Run; issue: Issue; onDone: (
             send.mutate()
           }}
         >
-          <Textarea rows={4} aria-label="Comment" placeholder="Add a comment for the agent" maxLength={8000} value={text} onChange={e => setText(e.target.value)} />
+          <Textarea rows={4} aria-label="Comment" placeholder="Add a comment for Claude" maxLength={8000} value={text} onChange={e => setText(e.target.value)} />
           <ErrorNote error={send.error} />
           <Button type="submit" variant="primary" disabled={!text.trim() || send.isPending}>Comment</Button>
         </form>
@@ -250,7 +255,7 @@ function IssueDetail({ run, issue, onDone }: { run: Run; issue: Issue; onDone: (
   )
 }
 
-function SpecCard({ spec, kind, busy, limits }: { spec: SpecRef; kind: Run["kind"]; busy: boolean; limits: SpecList }) {
+function SpecCard({ spec, kind, busy, blocks, limits }: { spec: SpecRef; kind: Run["kind"]; busy: boolean; blocks: string[]; limits: SpecList }) {
   const now = useNow()
   const [starting, setStarting] = useState(false)
   return (
@@ -258,14 +263,11 @@ function SpecCard({ spec, kind, busy, limits }: { spec: SpecRef; kind: Run["kind
       <h3 className="font-semibold break-words text-strong">{spec.title}</h3>
       <p className="mt-1 text-sm break-words text-dim">
         {spec.repo.split("/")[1]}
-        {kind === "run" ? ` · ${spec.done} of ${spec.total} done · ${timeAgo(spec.updatedAt, now)}` : spec.waitsFor.length > 0 && " · Needs issues"}
+        {kind === "run" && ` · ${spec.done} of ${spec.total} issues done · ${timeAgo(spec.updatedAt, now)}`}
       </p>
-      {spec.waitsFor.length > 0 ? (
-        <div className="mt-3 text-sm text-dim">
-          After these merge:
-          <ul className="list-disc pl-5">{spec.waitsFor.map(title => <li key={title} className="break-words">{title}</li>)}</ul>
-        </div>
-      ) : (
+      {spec.waitsFor.length > 0 && <p className="text-sm break-words text-warning">Blocked by {names(spec.waitsFor)}</p>}
+      {blocks.length > 0 && <p className="text-sm break-words text-dim">Blocks {names(blocks)}</p>}
+      {!spec.waitsFor.length && (
         <Button size="sm" className="mt-3" disabled={busy} onClick={() => setStarting(true)}>
           {kind === "run" ? <Play className="size-3.5" /> : <ListPlus className="size-3.5" />}
           {kind === "run" ? "Start" : "Write issues"}
@@ -290,7 +292,7 @@ function MergedSpecs({ repo, prUrl, specs }: SpecList["merged"][number]) {
       </ul>
       <div className="mt-2.5">
         {prUrl ? (
-          <a href={prUrl} target="_blank" rel="noreferrer" className={LINK}>Pull request to archive specs</a>
+          <a href={prUrl} target="_blank" rel="noreferrer" className={LINK}>View archive pull request</a>
         ) : (
           <Button size="sm" onClick={() => setArchiving(true)}>
             <Archive className="size-3.5" />
@@ -331,12 +333,12 @@ function ArchiveForm({ repo, specs, onDone }: { repo: string; specs: MergedSpec[
           <Checkbox checked={!kept.includes(slug)} onChange={e => setKept(e.target.checked ? kept.filter(k => k !== slug) : [...kept, slug])} />
           <span className="min-w-0 break-words text-strong">
             {title}
-            {open.length > 0 && <span className="block text-dim">Marks as done: {open.join(", ")}</span>}
+            {open.length > 0 && <span className="block text-dim">Also marks {open.map(title => `"${title}"`).join(", ")} as done</span>}
           </span>
         </label>
       ))}
       <ErrorNote error={archive.error} />
-      <Button type="submit" variant="primary" disabled={!slugs.length || archive.isPending}>{archive.isPending ? "Opening" : "Open pull request"}</Button>
+      <Button type="submit" variant="primary" disabled={!slugs.length || archive.isPending}>{archive.isPending ? "Opening pull request" : "Open pull request"}</Button>
     </form>
   )
 }
@@ -372,11 +374,11 @@ function StartForm({ spec, kind, limits, onDone }: { spec: SpecRef; kind: Run["k
         rel="noreferrer"
         className="flex items-center gap-1.5 text-sm text-brand-text underline underline-offset-3"
       >
-        {slug} at {sha.slice(0, 7)}
+        View spec
         <ExternalLink className="size-3.5" />
       </a>
       <div className="grid gap-1.5">
-        <label htmlFor="run-cap" className="text-compact font-semibold text-dim">Spending cap, in estimated dollars</label>
+        <label htmlFor="run-cap" className="text-compact font-semibold text-dim">Spending cap ($)</label>
         <Input id="run-cap" type="number" inputMode="decimal" required min={1} max={limits.maxCost} step="any" value={cap} onChange={e => setCap(e.target.value)} />
       </div>
       {kind === "issues" && <Textarea rows={3} aria-label="Note" placeholder="Add a note or an answer for Claude" maxLength={8000} value={note} onChange={e => setNote(e.target.value)} />}

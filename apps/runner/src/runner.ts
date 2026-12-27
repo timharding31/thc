@@ -46,7 +46,7 @@ const nameOf = (repo: string) => repo.replace("/", "--")
 const recordOf = (config: RunnerConfig, slot: string) => path.join(config.home, "runs", `${slot}.json`)
 
 function refuseWaiting({ waitsFor }: SpecRef) {
-  if (waitsFor.length) throw new Refused(409, `This spec waits until these have merged: ${waitsFor.join(", ")}`)
+  if (waitsFor.length) throw new Refused(409, `Blocked by ${waitsFor.join(", ")}`)
 }
 
 /** Does one job at a time, and remembers the last one. Its checkouts belong to it alone. */
@@ -294,8 +294,8 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     const open = issuesOf(r).filter(i => i.state !== "done").length
     if (!open) return ["finished", null]
     // loop.sh also exits 0 when it reaches the cost ceiling.
-    if (code === 0) return ["cost_cap", `Reached the $${r.maxCost} cap with ${open} open`]
-    return ["stuck", readFailure(readLog(r)) ?? `The loop exited with code ${code}`]
+    if (code === 0) return ["cost_cap", `Reached the $${r.maxCost} cap with ${open} ${open === 1 ? "issue" : "issues"} open`]
+    return ["stuck", readFailure(readLog(r)) ?? `loop.sh exited with code ${code}`]
   }
 
   /** Has Claude write the issues of a spec, and pushes them to the spec's branch. */
@@ -346,7 +346,7 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
       await fetch(repo)
       const { merged } = await specsOf(repo)
       const chosen = merged.filter(s => slugs.includes(s.slug))
-      if (chosen.length !== new Set(slugs).size) throw new Refused(409, "The list of merged specs has changed. Check it again.")
+      if (chosen.length !== new Set(slugs).size) throw new Refused(409, "The list of merged specs has changed. Check it, then try again.")
       if (await archivePr(repo)) throw new Refused(409, "A pull request that archives specs is already open")
       const branch = `${ARCHIVE}${Date.now()}`
       await checkout(repo, branch, await git(repo, "rev-parse", "origin/HEAD"), false)
@@ -415,7 +415,7 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
   }
 
   async function comment(id: string, issueId: string, text: string) {
-    if (!run || run.id !== id) throw new Refused(409, "Another run has started since")
+    if (!run || run.id !== id) throw new Refused(409, "A newer run has started")
     if (run.kind === "issues" && run.outcome !== "finished") throw new Refused(409, "The issues are not written yet")
     const spec = JSON.parse(readFileSync(path.join(dirOf(run.repo), "specs", run.slug, "spec.json"), "utf8")) as SpecFile
     if (!spec.issues?.find(i => i.id === issueId)?.body) throw new Refused(404, "No such issue")
@@ -473,7 +473,7 @@ export function createRunner(config: RunnerConfig) {
   }
   function slotOf(id: string) {
     const run = runs().find(r => r.id === id)
-    if (!run) throw new Refused(409, "Another run has started since")
+    if (!run) throw new Refused(409, "A newer run has started")
     // Its branch is about to be read, so a new commit on it would be missed.
     if (run.kind === "issues" && builds.get(run.repo)?.isStarting()) throw new Refused(409, "The runner is busy. Try again in a moment.")
     return run.kind === "issues" ? issues : builds.get(run.repo)!

@@ -83,7 +83,7 @@ On Android, the installed app appears in the share sheet. After the manifest cha
 - **A comment waits until `loop.sh` next calls Claude.** `loop.sh` fails an issue whose file has uncommitted changes.
 - **The cap is on the Claude CLI's cost estimate.** `loop.sh` checks it between issues, so a run can go past it by one issue.
 
-**Order.** List the specs that must merge first in `spec.json`, by name: `"after": ["plan-openings"]`. Runs shows the spec under Waiting, and the runner refuses to start it or write its issues, until each of those is merged. A spec is merged when main has it under `specs/archive`, or when main's copy has finished issues and nothing open but wrap-up steps such as `ship-pr`.
+**Order.** List the specs that must merge first in `spec.json`, by name: `"after": ["plan-openings"]`. Runs shows the spec under Blocked, and the runner refuses to start it or write its issues, until each of those is merged. A spec is merged when main has it under `specs/archive`, or when main's copy has finished issues and nothing open but wrap-up steps such as `ship-pr`.
 
 **Archive** runs the `archive-specs` skill's script on the merged specs that you choose, and opens a pull request. Nothing changes on `main` until you merge it.
 

@@ -65,7 +65,7 @@ it("starts a spec, comments on an issue and stops the run", async () => {
   await page.getByLabel("Spending cap").fill("30")
   await page.getByRole("button", { name: "Start run" }).click()
 
-  await page.getByText("1 of 3 done").waitFor()
+  await page.getByText("1 of 3 issues done").waitFor()
   await page.getByRole("dialog").waitFor({ state: "detached" })
   await page.getByRole("button", { name: "Details" }).click()
   await page.getByText("<b>not markup</b>").waitFor()
@@ -96,7 +96,7 @@ it("has issues written during a build, and shows what Claude asks", async () => 
   runs = [base]
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/runs")
-  await page.getByText("1 of 3 done").waitFor()
+  await page.getByText("1 of 3 issues done").waitFor()
   // The repo's other spec waits for the build, and the one being built is not offered.
   expect(await page.getByRole("button", { name: "Start" }).evaluateAll(all => all.map(b => (b as HTMLButtonElement).disabled))).toEqual([true])
   await page.getByRole("button", { name: "Write issues" }).click()
@@ -111,19 +111,21 @@ it("has issues written during a build, and shows what Claude asks", async () => 
   expect(errors).toEqual([])
 })
 
-it("shows the order of specs that wait, and archives merged ones", async () => {
+it("shows which specs block which, and archives merged ones", async () => {
   const { page, errors } = smoke
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/runs")
-  const waiting = page.locator("section", { has: page.getByRole("heading", { name: "Waiting" }) })
-  await waiting.waitFor()
-  expect(await waiting.getByRole("heading", { level: 3 }).allTextContents()).toEqual(["Shared walls", "Daylight"])
-  expect(await waiting.getByRole("button").count()).toBe(0)
+  const blocked = page.locator("section", { has: page.getByRole("heading", { name: "Blocked" }) })
+  await blocked.waitFor()
+  expect(await blocked.getByRole("heading", { level: 3 }).allTextContents()).toEqual(["Shared walls", "Daylight"])
+  expect(await blocked.getByRole("button").count()).toBe(0)
+  await blocked.getByText("Blocked by Room realism, Wall colors").waitFor()
+  await page.locator("article", { has: page.getByRole("heading", { name: "Wall colors" }) }).getByText("Blocks Daylight, Shared walls").waitFor()
   await page.getByRole("button", { name: "Archive" }).click()
-  await page.getByText("Marks as done: Open the pull request").waitFor()
+  await page.getByText(/marks "Open the pull request" as done/).waitFor()
   await page.getByRole("checkbox", { name: "Clipper" }).uncheck()
   await page.getByRole("button", { name: "Open pull request" }).click()
-  await page.getByRole("link", { name: "Pull request to archive specs" }).waitFor()
+  await page.getByRole("link", { name: "View archive pull request" }).waitFor()
   expect(posts).toEqual([["/archive", { repo: "me/app", slugs: ["photo-pick"] }]])
   expect(errors).toEqual([])
 })

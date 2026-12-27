@@ -169,7 +169,7 @@ it("runs a spec to the end, then pushes the state that loop.sh left uncommitted"
 })
 
 it.each([
-  ["an exit code of 0 with open issues", "exit 0", "cost_cap", "cap with 1 open"],
+  ["an exit code of 0 with open issues", "exit 0", "cost_cap", "cap with 1 issue open"],
   ["a loop that gives up", `printf '\\n✖  a has failed 3 time(s)\\n\\n   · tests failed\\n'; exit 1`, "stuck", "a has failed 3 time(s)\n· tests failed"],
   ["a crash", "exit 7", "stuck", "code 7"],
 ])("does not call %s finished", async (_name, body, outcome, reason) => {
