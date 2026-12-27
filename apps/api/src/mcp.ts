@@ -63,10 +63,10 @@ function createServer(inbox: Inbox, runner: RunnerClient | null): McpServer {
   const say = (text: string, isError = false) => ({ isError, content: [{ type: "text" as const, text }] })
   server.registerTool(
     "spec_runs",
-    { description: "See the coding run that is in progress or ended last, and the specs that are ready to run.", inputSchema: {} },
+    { description: "See the coding runs that are in progress or ended last, and the specs that are ready to run.", inputSchema: {} },
     async () => {
-      const [run, { specs }] = await Promise.all([runner.run(), runner.specs()])
-      return say(JSON.stringify({ run, ready: specs.map(({ repo, slug, title, done, total }) => ({ repo, spec: slug, title, done, total })) }))
+      const [runs, { specs }] = await Promise.all([runner.runs(), runner.specs()])
+      return say(JSON.stringify({ runs, ready: specs.map(({ repo, slug, title, done, total }) => ({ repo, spec: slug, title, done, total })) }))
     },
   )
   server.registerTool(

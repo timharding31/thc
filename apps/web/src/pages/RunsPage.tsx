@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Issue, Outcome, Run, SpecList, SpecRef } from "@thc/runner/types"
 import { Badge, Button, Input, Pressable, Sheet, Textarea, type Tone } from "@thc/ui"
 import { Circle, CircleCheck, CircleDot, ExternalLink, GitPullRequest, ListPlus, Play, Square } from "lucide-react"
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Empty, ErrorNote, Page, SectionTitle } from "../components/Bits"
 import { api } from "../lib/api"
 import { keys, timeAgo, useNow, useWhenVisible } from "../lib/hooks"
@@ -25,22 +25,26 @@ function duration(seconds: number): string {
 
 export function RunsPage() {
   // The runner sends no events, so the page asks again.
-  const { data: run, error } = useQuery({ queryKey: keys.run, queryFn: api.specRun, refetchInterval: 5000 })
-  const running = Boolean(run && !run.endedAt)
-  const list = useQuery({ queryKey: keys.specs, queryFn: api.specs, enabled: !running, refetchInterval: 60_000 })
+  const { data: runs, error } = useQuery({ queryKey: keys.runs, queryFn: api.specRuns, refetchInterval: 5000 })
+  const list = useQuery({ queryKey: keys.specs, queryFn: api.specs, refetchInterval: 60_000 })
+  const active = runs?.filter(r => !r.endedAt) ?? []
+  const activeIds = active.map(r => r.id).join()
+  const client = useQueryClient()
+  // A run that ends can move its spec to the other list.
+  useEffect(() => void client.invalidateQueries({ queryKey: keys.specs }), [client, activeIds])
   const seen = useCallback(() => {
-    if (run) void closeNotifications(n => n.url === "/runs").catch(err => console.warn("close notifications failed", err))
-  }, [run])
+    if (runs?.length) void closeNotifications(n => n.url === "/runs").catch(err => console.warn("close notifications failed", err))
+  }, [runs])
   useWhenVisible(seen)
   return (
     <Page title="Runs">
       <div className="grid grid-cols-1 gap-6">
         <ErrorNote error={error ?? list.error} />
-        {run && <RunCard key={run.id} run={run} />}
-        {!running && list.data && (
+        {runs?.map(run => <RunCard key={run.id} run={run} />)}
+        {runs && list.data && (
           <>
-            <SpecSection title="Ready to run" kind="run" specs={list.data.specs} limits={list.data} />
-            <SpecSection title="Needs issues" kind="issues" specs={list.data.unplanned} limits={list.data} />
+            <SpecSection title="Ready to run" kind="run" specs={list.data.specs} active={active} limits={list.data} />
+            <SpecSection title="Needs issues" kind="issues" specs={list.data.unplanned} active={active} limits={list.data} />
             {!list.data.specs.length && !list.data.unplanned.length && <Empty>No open specs. Write one with /to-spec and merge it.</Empty>}
           </>
         )}
@@ -49,13 +53,16 @@ export function RunsPage() {
   )
 }
 
-function SpecSection({ title, kind, specs, limits }: { title: string; kind: Run["kind"]; specs: SpecRef[]; limits: SpecList }) {
-  if (!specs.length) return null
+function SpecSection({ title, kind, specs, active, limits }: { title: string; kind: Run["kind"]; specs: SpecRef[]; active: Run[]; limits: SpecList }) {
+  const idle = specs.filter(s => !active.some(r => r.repo === s.repo && r.slug === s.slug))
+  if (!idle.length) return null
+  // The runner builds one spec per repo, and writes the issues of one spec.
+  const busy = (spec: SpecRef) => active.some(r => r.kind === kind && (kind === "issues" || r.repo === spec.repo))
   return (
     <section>
       <SectionTitle>{title}</SectionTitle>
       <div className="grid grid-cols-1 gap-2.5">
-        {specs.map(spec => <SpecCard key={`${spec.repo}/${spec.slug}`} spec={spec} kind={kind} limits={limits} />)}
+        {idle.map(spec => <SpecCard key={`${spec.repo}/${spec.slug}`} spec={spec} kind={kind} busy={busy(spec)} limits={limits} />)}
       </div>
     </section>
   )
@@ -138,7 +145,7 @@ function StopForm({ run, onDone }: { run: Run; onDone: () => void }) {
   const stop = useMutation({
     mutationFn: () => api.stopSpec(run.id),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: keys.run })
+      await client.invalidateQueries({ queryKey: keys.runs })
       onDone()
     },
   })
@@ -190,7 +197,7 @@ function IssueDetail({ run, issue, onDone }: { run: Run; issue: Issue; onDone: (
   )
 }
 
-function SpecCard({ spec, kind, limits }: { spec: SpecRef; kind: Run["kind"]; limits: SpecList }) {
+function SpecCard({ spec, kind, busy, limits }: { spec: SpecRef; kind: Run["kind"]; busy: boolean; limits: SpecList }) {
   const now = useNow()
   const [starting, setStarting] = useState(false)
   return (
@@ -202,7 +209,7 @@ function SpecCard({ spec, kind, limits }: { spec: SpecRef; kind: Run["kind"]; li
           {kind === "run" && ` · ${spec.done} of ${spec.total} done · ${timeAgo(spec.updatedAt, now)}`}
         </p>
       </div>
-      <Button size="sm" onClick={() => setStarting(true)}>
+      <Button size="sm" disabled={busy} onClick={() => setStarting(true)}>
         {kind === "run" ? <Play className="size-3.5" /> : <ListPlus className="size-3.5" />}
         {kind === "run" ? "Start" : "Write issues"}
       </Button>
@@ -225,7 +232,7 @@ function StartForm({ spec, kind, limits, onDone }: { spec: SpecRef; kind: Run["k
       return kind === "run" ? api.startSpec(body) : api.writeIssues({ ...body, note: note.trim() })
     },
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: keys.run })
+      await client.invalidateQueries({ queryKey: keys.runs })
       onDone()
     },
     onError: () => void client.invalidateQueries({ queryKey: keys.specs }),

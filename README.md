@@ -74,7 +74,7 @@ On Android, the installed app appears in the share sheet. After the manifest cha
 
 ## Spec runs
 
-`apps/runner` runs one spec at a time on the host. A spec is ready when `specs/<name>/spec.json` has open issues on a pushed branch called `<name>`. The runner checks out that branch, runs `loop.sh`, and pushes the final state. The spec's last issue opens the pull request.
+`apps/runner` builds specs on the host, one per repo at a time. A spec is ready when `specs/<name>/spec.json` has open issues on a pushed branch called `<name>`. The runner checks out that branch, runs `loop.sh`, and pushes the final state. The spec's last issue opens the pull request.
 
 - **It has its own Linux user,** without sudo and with its own Docker daemon, because a run executes code that an agent wrote.
 - **Only its Unix socket reaches it.** Mount the socket's directory into THC's container and set `THC_RUNNER_SOCKET`. Without it, the app hides Runs.
@@ -83,9 +83,9 @@ On Android, the installed app appears in the share sheet. After the manifest cha
 - **A comment waits until `loop.sh` next calls Claude.** `loop.sh` fails an issue whose file has uncommitted changes.
 - **The cap is on the Claude CLI's cost estimate.** `loop.sh` checks it between issues, so a run can go past it by one issue.
 
-Runs also lists specs that have no issues yet. **Write issues** has Claude run `/to-issues` on one, checks the result with `loop.sh --check`, and pushes it to the spec's branch. Nothing is pushed if the check fails, if Claude changed anything outside the spec, or if it has a question. A question shows on the page; answer it in the note when you try again.
+Runs also lists specs that have no issues yet. **Write issues** works on one spec at a time, in a checkout of its own, so it can run during a build. It has Claude run `/to-issues`, checks the result with `loop.sh --check`, and pushes it to the spec's branch. Nothing is pushed if the check fails, if Claude changed anything outside the spec, or if it has a question. A question shows on the page; answer it in the note when you try again.
 
-To install or update it, run `pnpm --filter @thc/runner build`, copy `apps/runner` to the server, and run `sudo box/install.sh` there. An update ends a run in progress. Approved repos and caps are in `/etc/spec-runner.json`. The first time, sign its user in:
+To install or update it, run `pnpm --filter @thc/runner build`, copy `apps/runner` to the server, and run `sudo box/install.sh` there. An update ends the runs in progress. Approved repos and caps are in `/etc/spec-runner.json`. The first time, sign its user in:
 
 ```bash
 sudo -iu spec-runner gh auth login

@@ -300,7 +300,7 @@ export function createApp({
     return runner
   }
   api.get("/specs", async c => c.json(await specRunner().specs()))
-  api.get("/specs/run", async c => c.json({ run: await specRunner().run() }))
+  api.get("/specs/runs", async c => c.json({ runs: await specRunner().runs() }))
   // Only these routes start a run. Hermes can suggest one through MCP, but it reads untrusted text, so it must not start any.
   api.post("/specs/start", async c => {
     const body = z.strictObject({ repo: z.string(), slug: z.string(), sha: z.string(), maxCost: z.number() }).parse(await c.req.json())
@@ -386,10 +386,9 @@ export function createApp({
   for (const route of ["/healthz", "/api/webhooks/hermes", "/mcp"]) machine.all(route, c => app.fetch(c.req.raw))
 
   /** Tells the user when a run has ended. */
-  async function checkRun() {
-    const run = await runner?.run()
-    if (run) await inbox.runEnded(run)
+  async function checkRuns() {
+    for (const run of (await runner?.runs()) ?? []) await inbox.runEnded(run)
   }
 
-  return { app, machine, inbox, threads, bus, checkRun }
+  return { app, machine, inbox, threads, bus, checkRuns }
 }

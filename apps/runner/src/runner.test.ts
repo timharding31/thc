@@ -1,6 +1,6 @@
 /* oxlint-disable landmines/no-cold-start-in-test -- the runner drives git and shell scripts, and these take milliseconds to start */
 import { execFileSync } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { once } from "node:events"
 import { request } from "node:http"
 import { tmpdir } from "node:os"
@@ -45,7 +45,9 @@ function pushSpec(slug: string, issues: object[]): string {
   return sh(work, "rev-parse", "HEAD")
 }
 const onGitHub = (slug: string, file: string) => sh(path.join(dir, "origin.git"), "show", `${slug}:specs/${slug}/${file}`)
-const ended = () => vi.waitFor(() => expect(runner.current()?.endedAt).toBeTruthy(), { timeout: 10_000 })
+/** The job in progress, or the last one. */
+const current = () => runner.runs()[0] ?? null
+const ended = () => vi.waitFor(() => expect(current()?.endedAt).toBeTruthy(), { timeout: 10_000 })
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "runner-"))
@@ -99,7 +101,7 @@ it("runs a spec to the end, then pushes the state that loop.sh left uncommitted"
   await runner.start(REPO, "demo", sha, 20)
   await expect(runner.start(REPO, "demo", sha, 20)).rejects.toMatchObject({ status: 409 })
   await ended()
-  expect(runner.current()).toMatchObject({ outcome: "finished", reason: null, cost: 2.25, maxCost: 20, prUrl: "https://github.com/me/app/pull/7" })
+  expect(current()).toMatchObject({ outcome: "finished", reason: null, cost: 2.25, maxCost: 20, prUrl: "https://github.com/me/app/pull/7" })
   expect(JSON.parse(onGitHub("demo", "spec.json")).issues).toMatchObject([{ status: "done" }, { status: "done" }])
 })
 
@@ -111,7 +113,7 @@ it.each([
   loop(body)
   await runner.start(REPO, "demo", pushSpec("demo", [issue("a")]), 20)
   await ended()
-  expect(runner.current()).toMatchObject({ outcome, reason: expect.stringContaining(reason) })
+  expect(current()).toMatchObject({ outcome, reason: expect.stringContaining(reason) })
 })
 
 it("refuses a branch that moved, an unapproved repo, a high cap and a finished spec", async () => {
@@ -123,7 +125,7 @@ it("refuses a branch that moved, an unapproved repo, a high cap and a finished s
   await expect(runner.start(REPO, "--upload-pack=x", sha, 20)).rejects.toMatchObject({ status: 400 })
   for (const cap of [101, 0, NaN]) await expect(runner.start(REPO, "demo", sha, cap)).rejects.toMatchObject({ status: 400 })
   await expect(runner.start(REPO, "done", pushSpec("done", [issue("a", { status: "done" })]), 20)).rejects.toThrow("no open issues")
-  expect(runner.current()).toBeNull()
+  expect(current()).toBeNull()
 })
 
 it("stops the loop and everything it started", async () => {
@@ -131,9 +133,9 @@ it("stops the loop and everything it started", async () => {
   loop(`sleep 300 & echo $! > "${dir}/pid"; wait`)
   await runner.start(REPO, "demo", sha, 20)
   await vi.waitFor(() => expect(readFileSync(path.join(dir, "pid"), "utf8")).toMatch(/\d/))
-  runner.stop(runner.current()!.id)
+  runner.stop(current()!.id)
   await ended()
-  expect(runner.current()).toMatchObject({ outcome: "stopped", reason: null })
+  expect(current()).toMatchObject({ outcome: "stopped", reason: null })
   await vi.waitFor(() => expect(() => process.kill(Number(readFileSync(path.join(dir, "pid"), "utf8")), 0)).toThrow())
 })
 
@@ -145,7 +147,7 @@ $CLAUDE_CMD --permission-mode auto -p "Build a"
 git status --porcelain > "${dir}/dirt"
 finish a; finish b`)
   await runner.start(REPO, "demo", sha, 20)
-  const { id } = runner.current()!
+  const { id } = current()!
   await runner.comment(id, "a", "Use the blue one\nnot the red one")
   await runner.comment(id, "b", "Later")
   expect(sh(path.join(config.home, "repos/me--app"), "status", "--porcelain")).toBe("")
@@ -218,7 +220,7 @@ it("has issues written on the spec's branch, which is then ready to run", async 
   claude(WRITE)
   await runner.writeIssues(REPO, "plan", sha, 20, "Keep it small")
   await ended()
-  expect(runner.current()).toMatchObject({ kind: "issues", outcome: "finished", reason: null, cost: 3.5, issues: [{ id: "a", state: "ready" }] })
+  expect(current()).toMatchObject({ kind: "issues", outcome: "finished", reason: null, cost: 3.5, issues: [{ id: "a", state: "ready" }] })
   expect(readFileSync(path.join(dir, "claude.args"), "utf8")).toMatch(/--max-budget-usd\n20\n[^]*\/to-issues specs\/plan\n[^]*Keep it small/)
   expect(await runner.specs()).toMatchObject({ specs: [{ slug: "plan", total: 1 }], unplanned: [] })
   await expect(runner.writeIssues(REPO, "plan", sha, 20, "")).rejects.toMatchObject({ status: 409 })
@@ -236,7 +238,7 @@ it.each([
   arrange()
   await runner.writeIssues(REPO, "plan", sha, 20, "")
   await ended()
-  expect(runner.current()).toMatchObject({ outcome, reason: expect.stringContaining(reason), issues: [] })
+  expect(current()).toMatchObject({ outcome, reason: expect.stringContaining(reason), issues: [] })
   expect(await runner.specs()).toMatchObject({ specs: [], unplanned: [{ slug: "plan" }] })
 })
 
@@ -249,19 +251,63 @@ it("passes the question back with the answer, and starts from a clean checkout",
   claude(`[ -e left.txt ] || ${WRITE.replace("; ", " && ")}`)
   await runner.writeIssues(REPO, "plan", sha, 20, "All of them")
   await ended()
-  expect(runner.current()?.outcome).toBe("finished")
+  expect(current()?.outcome).toBe("finished")
   expect(readFileSync(path.join(dir, "claude.args"), "utf8")).toMatch(/Which rooms\?\n\nThe user answered:\nAll of them/)
+})
+
+it("builds one spec per repo and writes issues at the same time, and stops only what it is told to", async () => {
+  config.repos["me/other"] = { setup: "true" }
+  runner = createRunner(config)
+  const plan = planOnMain()
+  const one = pushSpec("one", [issue("a")])
+  const two = pushSpec("two", [issue("a")])
+  const go = path.join(dir, "go")
+  const wait = `until [ -e "${go}" ]; do sleep 0.05; done`
+  loop(`[ "$2" = --check ] && exit; ${wait}; finish a`)
+  claude(`${wait}; ${WRITE}`)
+  await runner.start(REPO, "one", one, 20)
+  await runner.start("me/other", "two", two, 20)
+  await runner.writeIssues(REPO, "plan", plan, 20, "")
+  expect(runner.runs().map(r => [r.repo, r.slug, r.endedAt])).toEqual(expect.arrayContaining([[REPO, "one", null], ["me/other", "two", null], [REPO, "plan", null]]))
+  await expect(runner.start(REPO, "two", two, 20)).rejects.toMatchObject({ status: 409 })
+  await expect(runner.writeIssues("me/other", "plan", plan, 20, "")).rejects.toMatchObject({ status: 409 })
+
+  runner.stop(runner.runs().find(r => r.slug === "two")!.id)
+  await vi.waitFor(() => expect(runner.runs().find(r => r.slug === "two")?.outcome).toBe("stopped"), { timeout: 10_000 })
+  expect(runner.runs().filter(r => !r.endedAt)).toHaveLength(2)
+  writeFileSync(go, "")
+  await ended()
+  expect(Object.fromEntries(runner.runs().map(r => [r.slug, r.outcome]))).toEqual({ one: "finished", two: "stopped", plan: "finished" })
+  expect(await runner.specs()).toMatchObject({ specs: expect.arrayContaining([expect.objectContaining({ slug: "plan", total: 1 })]) })
+})
+
+it("drops written issues from the list once their spec is built, and takes no comment on them", async () => {
+  const sha = planOnMain()
+  loop("exit 0")
+  claude(WRITE)
+  await runner.writeIssues(REPO, "plan", sha, 20, "")
+  await ended()
+  const { id } = current()!
+  await runner.comment(id, "a", "Before the build")
+  expect(onGitHub("plan", "issues/a.md")).toContain("Before the build")
+  loop("finish a")
+  await runner.start(REPO, "plan", sh(path.join(dir, "origin.git"), "rev-parse", "plan"), 20)
+  await expect(runner.comment(id, "a", "Too late")).rejects.toMatchObject({ status: 409 })
+  await ended()
+  expect(runner.runs()).toMatchObject([{ kind: "run", slug: "plan", outcome: "finished" }])
 })
 
 it("records a run that a restart cut short", async () => {
   loop("exit 1")
   await runner.start(REPO, "demo", pushSpec("demo", [issue("a")]), 20)
   await ended()
-  const file = path.join(config.home, "run.json")
-  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), endedAt: null, outcome: null }))
+  const file = path.join(config.home, "runs/me--app.json")
+  // An older runner left its record here, without a kind.
+  writeFileSync(path.join(config.home, "run.json"), JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), kind: undefined, endedAt: null, outcome: null }))
+  rmSync(file)
   runner = createRunner(config)
   await runner.recover()
-  expect(runner.current()).toMatchObject({ outcome: "interrupted", endedAt: expect.any(Number) })
+  expect(current()).toMatchObject({ kind: "run", outcome: "interrupted", endedAt: expect.any(Number) })
 })
 
 it("answers over its socket", async () => {
@@ -273,7 +319,7 @@ it("answers over its socket", async () => {
     const [res] = await once(req, "response")
     return [res.statusCode, JSON.parse(await readText(res))]
   }
-  expect(await call("GET", "/run")).toEqual([200, { run: null }])
+  expect(await call("GET", "/runs")).toEqual([200, { runs: [] }])
   expect(await call("POST", "/start", JSON.stringify({ repo: "x/y", slug: "a", sha: "b", maxCost: 1 }))).toMatchObject([403, {}])
   expect(await call("POST", "/start", "{}")).toEqual([400, { error: "repo is missing" }])
   expect(await call("POST", "/stop", "null")).toMatchObject([400, {}])

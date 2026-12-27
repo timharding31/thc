@@ -19,26 +19,29 @@ const base: Run = {
   ],
 }
 const list: SpecList = {
-  specs: [{ repo: "me/app", slug: "plan-openings", title: "Plan openings", sha: "abcdef1234", updatedAt: Date.now() / 1000 - 90, done: 1, total: 3 }],
+  specs: [
+    { repo: "me/app", slug: "plan-openings", title: "Plan openings", sha: "abcdef1234", updatedAt: Date.now() / 1000 - 90, done: 1, total: 3 },
+    { repo: "me/app", slug: "wall-colors", title: "Wall colors", sha: "abcdef1234", updatedAt: Date.now() / 1000 - 90, done: 0, total: 2 },
+  ],
   unplanned: [{ repo: "me/app", slug: "room-realism", title: "Room realism", sha: "fedcba9876", updatedAt: Date.now() / 1000, done: 0, total: 0 }],
   defaultCost: 50, issuesCost: 20, maxCost: 100,
 }
-let run: Run | null
+let runs: Run[]
 let posts: unknown[]
 let smoke: Awaited<ReturnType<typeof openSmoke>>
 
 beforeEach(async () => {
-  run = null
+  runs = []
   posts = []
   const socket = path.join(mkdtempSync(path.join(tmpdir(), "runs-")), "s")
   const runner = createServer(async (req, res) => {
     if (req.method === "POST") {
       posts.push([req.url, JSON.parse(await text(req))])
-      if (req.url === "/start") run = base
-      if (req.url === "/issues") run = { ...base, id: "2", kind: "issues", title: "Room realism", issues: [], endedAt: Date.now() / 1000, outcome: "stuck", reason: "Which rooms have daylight?" }
-      if (req.url === "/stop") run = { ...base, activity: [], endedAt: Date.now() / 1000, outcome: "stuck", reason: "Tests failed", prUrl: "https://github.com/me/app/pull/1" }
+      if (req.url === "/start") runs = [base]
+      if (req.url === "/issues") runs = [...runs, { ...base, id: "2", kind: "issues", slug: "room-realism", title: "Room realism", issues: [], activity: [], endedAt: Date.now() / 1000, outcome: "stuck", reason: "Which rooms have daylight?" }]
+      if (req.url === "/stop") runs = [{ ...base, activity: [], endedAt: Date.now() / 1000, outcome: "stuck", reason: "Tests failed", prUrl: "https://github.com/me/app/pull/1" }]
     }
-    res.end(JSON.stringify(req.url === "/run" ? { run } : req.url === "/specs" ? list : { ok: true }))
+    res.end(JSON.stringify(req.url === "/runs" ? { runs } : req.url === "/specs" ? list : { ok: true }))
   }).listen(socket)
   onTestFinished(() => void runner.close())
   await once(runner, "listening")
@@ -50,7 +53,7 @@ it("starts a spec, comments on an issue and stops the run", async () => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/")
   await page.getByRole("link", { name: "Runs" }).click()
-  await page.getByRole("button", { name: "Start" }).click()
+  await page.getByRole("button", { name: "Start" }).first().click()
   await page.getByLabel("Spending cap").fill("30")
   await page.getByRole("button", { name: "Start run" }).click()
 
@@ -76,10 +79,14 @@ it("starts a spec, comments on an issue and stops the run", async () => {
   expect(errors).toEqual([])
 })
 
-it("has issues written for a spec, and shows what Claude asks", async () => {
+it("has issues written during a build, and shows what Claude asks", async () => {
   const { page, errors } = smoke
+  runs = [base]
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/runs")
+  await page.getByText("1 of 3 done").waitFor()
+  // The repo's other spec waits for the build, and the one being built is not offered.
+  expect(await page.getByRole("button", { name: "Start" }).evaluateAll(all => all.map(b => (b as HTMLButtonElement).disabled))).toEqual([true])
   await page.getByRole("button", { name: "Write issues" }).click()
   const sheet = page.getByRole("dialog", { name: "Room realism" })
   await sheet.getByLabel("Note").fill("Keep the built-ins")
