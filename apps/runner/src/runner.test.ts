@@ -82,6 +82,17 @@ it("lists only branches with open issues in a spec of their own name", async () 
   expect((await runner.specs()).specs).toMatchObject([{ repo: REPO, slug: "ready", title: "Spec ready", done: 1, total: 2 }])
 })
 
+it("lists a branch fresh from main, but not one whose spec main has archived", async () => {
+  pushSpec("demo", [issue("a")])
+  sh(work, "push", "-q", "origin", "demo:main")
+  expect((await runner.specs()).specs).toMatchObject([{ slug: "demo" }])
+  mkdirSync(path.join(work, "specs/archive"))
+  sh(work, "mv", "specs/demo", "specs/archive/demo")
+  sh(work, "commit", "-qm", "archive")
+  sh(work, "push", "-q", "origin", "demo:main")
+  expect((await runner.specs()).specs).toEqual([])
+})
+
 it("runs a spec to the end, then pushes the state that loop.sh left uncommitted", async () => {
   const sha = pushSpec("demo", [issue("a"), issue("b", { blocked_by: ["a"] })])
   loop(`echo " ╰─ 1m00s   \\$1.5/$MAX_COST"; finish a; finish b; echo "Done (\\$2.25 spent)"`)
