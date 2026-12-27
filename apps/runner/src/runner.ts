@@ -133,14 +133,15 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
     const main = new Map(onMain.map(s => [s.slug, s.spec]))
     const landed = new Set(onMain.filter(s => isLanded(s.spec)).map(s => s.slug))
 
-    const ready = onBranches.filter(({ slug, spec }) => {
+    const branches = onBranches.filter(({ slug, spec }) => {
       if (!openIssues(spec).length) return false
       if (landed.has(slug) && openIssues(spec).every(i => WRAP_UP.has(i.id))) return false
       // A merged branch is either fresh from main, or left over from a finished spec that main has since archived.
       return !mergedRefs.has(slug) || openIssues(main.get(slug)).length > 0
     })
     // A spec on main is taken when a branch of its name has issues, or has commits that main lacks.
-    const taken = new Set([...ready.map(s => s.slug), ...refs.split("\n").map(line => line.split(" ")[0]).filter(name => !mergedRefs.has(name))])
+    const taken = new Set([...branches.map(s => s.slug), ...refs.split("\n").map(line => line.split(" ")[0]).filter(name => !mergedRefs.has(name))])
+    const ready = [...branches, ...onMain.filter(s => !taken.has(s.slug) && !landed.has(s.slug) && openIssues(s.spec).length)]
     const unplanned = [...onBranches.filter(s => !mergedRefs.has(s.slug)), ...onMain.filter(s => !taken.has(s.slug))].filter(s => !s.spec.issues?.length)
 
     const closed = new Set([...archived, ...landed])
@@ -264,19 +265,15 @@ function createSlot(config: RunnerConfig, name: string, checkouts: string) {
   /** Runs loop.sh on a spec that has issues. */
   const start = (repo: string, slug: string, sha: string, maxCost: number) =>
     begin("run", repo, slug, maxCost, async () => {
-      const tip = await git(repo, "rev-parse", "--verify", `refs/remotes/origin/${slug}`).catch(() => null)
-      if (!tip) throw new Refused(404, "No such branch")
-      if (tip !== sha) throw new Refused(409, "The branch has changed. Check the spec again before you start it.")
-      const spec = await readSpec(repo, slug, sha).catch(() => null)
-      const open = openIssues(spec)
-      if (!open.length) throw new Refused(409, "This spec has no open issues")
       const listed = (await specsOf(repo)).ready.find(s => s.slug === slug)
-      if (!listed) throw new Refused(409, "This spec is already merged")
+      if (!listed) throw new Refused(409, "This spec has no open issues, or is already merged")
+      if (listed.sha !== sha) throw new Refused(409, "The branch has changed. Check the spec again before you start it.")
       refuseWaiting(listed)
+      const open = openIssues(await readSpec(repo, slug, sha))
       await checkout(repo, slug, sha, true)
       // loop.sh counts failures from earlier runs too, so each start allows a few more.
       const limit = ATTEMPTS + Math.max(...open.map(i => i.attempts?.length ?? 0))
-      return { title: spec?.title ?? slug, job: r => runLoop(r, limit) }
+      return { title: listed.title, job: r => runLoop(r, limit) }
     })
 
   async function runLoop(r: Saved, attemptLimit: number): Promise<Result> {

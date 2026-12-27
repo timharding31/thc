@@ -74,7 +74,7 @@ On Android, the installed app appears in the share sheet. After the manifest cha
 
 ## Spec runs
 
-`apps/runner` builds specs on the host, one per repo at a time. A spec is ready when `specs/<name>/spec.json` has open issues on a pushed branch called `<name>`. The runner checks out that branch, runs `loop.sh`, and pushes the final state. The spec's last issue opens the pull request.
+`apps/runner` builds specs on the host, one per repo at a time. A spec is ready when `specs/<name>/spec.json` has open issues on a pushed branch called `<name>`, or on `main` if no such branch has work of its own. The runner checks out the branch `<name>`, which it cuts from `main` if needed, runs `loop.sh`, and pushes the final state. The spec's last issue opens the pull request.
 
 - **It has its own Linux user,** without sudo and with its own Docker daemon, because a run executes code that an agent wrote.
 - **Only its Unix socket reaches it.** Mount the socket's directory into THC's container and set `THC_RUNNER_SOCKET`. Without it, the app hides Runs.
