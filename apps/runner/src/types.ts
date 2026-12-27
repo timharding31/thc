@@ -14,6 +14,8 @@ export interface Issue {
 /** The run in progress, or the last one. */
 export interface Run {
   id: string
+  /** "run" builds a spec. "issues" has Claude write the issues of a spec that has none. */
+  kind: "run" | "issues"
   repo: string
   slug: string
   title: string
@@ -32,7 +34,7 @@ export interface Run {
   activity: string[]
 }
 
-/** A spec with open issues, on a branch named after it. */
+/** A spec to build, on a branch named after it, or one that still needs issues. */
 export interface SpecRef {
   repo: string
   slug: string
@@ -46,6 +48,10 @@ export interface SpecRef {
 
 export interface SpecList {
   specs: SpecRef[]
+  /** Specs without issues, on main or on a branch of their own name. */
+  unplanned: SpecRef[]
   defaultCost: number
+  /** The suggested cap for writing issues. */
+  issuesCost: number
   maxCost: number
 }

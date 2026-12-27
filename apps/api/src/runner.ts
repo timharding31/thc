@@ -26,8 +26,10 @@ export function createRunnerClient(socketPath: string) {
 
   return {
     run: async () => (await call<{ run: Run | null }>("GET", "/run")).run,
-    specs: () => call<SpecList>("GET", "/specs"),
+    // The runner is updated by hand, so it can be older than this app and leave these two out.
+    specs: async (): Promise<SpecList> => ({ unplanned: [], issuesCost: 0, ...(await call<Omit<SpecList, "unplanned" | "issuesCost">>("GET", "/specs")) }),
     start: (body: { repo: string; slug: string; sha: string; maxCost: number }) => call("POST", "/start", body),
+    writeIssues: (body: { repo: string; slug: string; sha: string; maxCost: number; note: string }) => call("POST", "/issues", body),
     stop: (id: string) => call("POST", "/stop", { id }),
     comment: (body: { id: string; issueId: string; text: string }) => call("POST", "/comment", body),
   }

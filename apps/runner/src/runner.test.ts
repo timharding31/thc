@@ -186,6 +186,73 @@ it("keeps unfinished work when a spec resumes, and stashes it when another one s
   expect(sh(checkout, "stash", "list")).toContain("left on one")
 })
 
+/** Stands in for a Claude session that writes issues. `body` runs in the checkout, then Claude's last message is `reply`. */
+const claude = (body: string, reply = "Wrote 1 issue", over = {}) =>
+  script(
+    path.join(dir, "bin/claude"),
+    `printf '%s\\n' "$@" > "${dir}/claude.args"
+${body}
+echo '${JSON.stringify({ total_cost_usd: 3.5, is_error: false, result: reply, subtype: "success", type: "result", ...over })}'`,
+  )
+const WRITE = `echo '${JSON.stringify({ title: "Spec plan", issues: [issue("a")] })}' > specs/plan/spec.json; echo '# a' > specs/plan/issues/a.md`
+
+/** Puts a spec without issues on main, and returns main's commit. */
+function planOnMain(): string {
+  const sha = pushSpec("plan", [])
+  sh(work, "push", "-q", "origin", "plan:main", ":plan")
+  return sha
+}
+
+it("lists specs without issues from main and from their own branch", async () => {
+  planOnMain()
+  pushSpec("drafted", [])
+  pushSpec("ready", [issue("a")])
+  const { specs, unplanned } = await runner.specs()
+  expect(specs.map(s => s.slug)).toEqual(["ready"])
+  expect(unplanned.map(s => s.slug)).toEqual(["drafted", "plan"])
+})
+
+it("has issues written on the spec's branch, which is then ready to run", async () => {
+  const sha = planOnMain()
+  loop(`[ "$2" = --check ]`)
+  claude(WRITE)
+  await runner.writeIssues(REPO, "plan", sha, 20, "Keep it small")
+  await ended()
+  expect(runner.current()).toMatchObject({ kind: "issues", outcome: "finished", reason: null, cost: 3.5, issues: [{ id: "a", state: "ready" }] })
+  expect(readFileSync(path.join(dir, "claude.args"), "utf8")).toMatch(/--max-budget-usd\n20\n[^]*\/to-issues specs\/plan\n[^]*Keep it small/)
+  expect(await runner.specs()).toMatchObject({ specs: [{ slug: "plan", total: 1 }], unplanned: [] })
+  await expect(runner.writeIssues(REPO, "plan", sha, 20, "")).rejects.toMatchObject({ status: 409 })
+})
+
+it.each([
+  ["Claude has a question", () => claude(WRITE, "I read the spec.\n\n**QUESTION:** Which rooms?"), "stuck", "Which rooms?"],
+  ["the budget runs out", () => claude(WRITE, "", { subtype: "error_max_budget_usd", is_error: true }), "cost_cap", "$20 cap"],
+  ["Claude changed other files", () => claude(`${WRITE}; echo x > other.txt`), "stuck", "other.txt"],
+  ["Claude committed", () => claude(`${WRITE}; git add .; git commit -qm x`), "stuck", "nothing was pushed"],
+  ["loop.sh refuses the issues", () => (claude(WRITE), loop(`printf '\n✖  a: no criteria\n'; exit 1`)), "stuck", "no criteria"],
+])("pushes no issues when %s", async (_name, arrange, outcome, reason) => {
+  const sha = planOnMain()
+  loop("exit 0")
+  arrange()
+  await runner.writeIssues(REPO, "plan", sha, 20, "")
+  await ended()
+  expect(runner.current()).toMatchObject({ outcome, reason: expect.stringContaining(reason), issues: [] })
+  expect(await runner.specs()).toMatchObject({ specs: [], unplanned: [{ slug: "plan" }] })
+})
+
+it("passes the question back with the answer, and starts from a clean checkout", async () => {
+  const sha = planOnMain()
+  loop("exit 0")
+  claude(`${WRITE}; echo x > left.txt`, "QUESTION: Which rooms?")
+  await runner.writeIssues(REPO, "plan", sha, 20, "")
+  await ended()
+  claude(`[ -e left.txt ] || ${WRITE.replace("; ", " && ")}`)
+  await runner.writeIssues(REPO, "plan", sha, 20, "All of them")
+  await ended()
+  expect(runner.current()?.outcome).toBe("finished")
+  expect(readFileSync(path.join(dir, "claude.args"), "utf8")).toMatch(/Which rooms\?\n\nThe user answered:\nAll of them/)
+})
+
 it("records a run that a restart cut short", async () => {
   loop("exit 1")
   await runner.start(REPO, "demo", pushSpec("demo", [issue("a")]), 20)

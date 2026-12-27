@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, r
 import path from "node:path"
 import { promisify } from "node:util"
 import { enqueue, flushComments, pending } from "./comments.ts"
-import { readActivity, readCost, readFailure, readIssues, type SpecFile } from "./spec.ts"
+import { readActivity, readCost, readFailure, readIssues, readStream, type SpecFile } from "./spec.ts"
 import type { Issue, Outcome, Run, SpecList, SpecRef } from "./types.ts"
 
 const exec = promisify(execFile)
@@ -32,6 +32,8 @@ export class Refused extends Error {
 type Saved = Omit<Run, "issues" | "activity" | "cost">
 /** loop.sh gives up on an issue after this many failures. */
 const ATTEMPTS = 3
+/** Dollars. Writing issues reads a lot of code but builds nothing. */
+const ISSUES_COST = 20
 const SLUG = /^[a-zA-Z0-9][\w.-]{0,99}$/
 
 export function createRunner(config: RunnerConfig) {
@@ -39,7 +41,8 @@ export function createRunner(config: RunnerConfig) {
   const queue = path.join(config.home, "comments")
   for (const dir of [queue, path.join(config.home, "logs"), path.join(config.home, "repos")]) mkdirSync(dir, { recursive: true })
 
-  let run: Saved | null = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Saved) : null
+  // Records from before the runner could write issues have no kind.
+  let run: Saved | null = existsSync(file) ? { kind: "run", ...(JSON.parse(readFileSync(file, "utf8")) as Omit<Saved, "kind">) } : null
   let starting = false
   let child: number | null = null
   /** Shown when loop.sh is halfway through writing spec.json. */
@@ -73,6 +76,11 @@ export function createRunner(config: RunnerConfig) {
   function current(): Run | null {
     if (!run) return null
     const log = readLog(run)
+    if (run.kind === "issues") {
+      const { cost, activity } = readStream(log)
+      // Until the issues are checked, the file can hold half of them.
+      return { ...run, cost, issues: run.outcome === "finished" ? issuesOf(run) : [], activity: run.endedAt ? [] : activity }
+    }
     return { ...run, cost: readCost(log), issues: issuesOf(run), activity: run.endedAt ? [] : readActivity(log) }
   }
 
@@ -90,18 +98,20 @@ export function createRunner(config: RunnerConfig) {
 
   const readSpec = async (repo: string, slug: string, sha: string) => JSON.parse(await git(repo, "show", `${sha}:specs/${slug}/spec.json`)) as SpecFile
 
-  async function specsOf(repo: string): Promise<SpecRef[]> {
+  async function specsOf(repo: string): Promise<{ ready: SpecRef[]; unplanned: SpecRef[] }> {
     const list = (...args: string[]) => git(repo, "for-each-ref", ...args, "refs/remotes/origin")
     const [refs, merged] = await Promise.all([
       list("--format=%(refname:lstrip=3) %(objectname) %(committerdate:unix)"),
       list("--merged=origin/HEAD", "--format=%(refname:lstrip=3)").then(names => new Set(names.split("\n"))),
     ])
+    const unplanned: SpecRef[] = []
     const openIn = (spec: SpecFile | null) => spec?.issues?.some(i => i.status !== "done") ?? false
     const found = await Promise.all(
       refs.split("\n").map(async line => {
         const [slug, sha, updatedAt] = line.split(" ")
         // Most branches hold no spec of their own name.
         const spec = SLUG.test(slug) ? await readSpec(repo, slug, sha).catch(() => null) : null
+        if (spec && !spec.issues?.length && !merged.has(slug)) unplanned.push({ repo, slug, title: spec.title ?? slug, sha, updatedAt: Number(updatedAt), done: 0, total: 0 })
         if (!openIn(spec)) return null
         // A merged branch is either fresh from main, or left over from a finished spec that main has since archived.
         if (merged.has(slug) && !openIn(await readSpec(repo, slug, "origin/HEAD").catch(() => null))) return null
@@ -110,7 +120,18 @@ export function createRunner(config: RunnerConfig) {
         return { repo, slug, title: spec?.title ?? slug, sha, updatedAt: Number(updatedAt), done, total: issues.length }
       }),
     )
-    return found.filter(s => s !== null)
+    const ready = found.filter(s => s !== null)
+    // A spec on main is taken when a branch of its name has issues, or has commits that main lacks.
+    const taken = new Set([...ready.map(s => s.slug), ...refs.split("\n").map(line => line.split(" ")[0]).filter(name => !merged.has(name))])
+    const [sha, updatedAt] = (await git(repo, "log", "-1", "--format=%H %ct", "origin/HEAD")).split(" ")
+    const names = (await git(repo, "ls-tree", "--name-only", `${sha}:specs`).catch(() => "")).split("\n")
+    await Promise.all(
+      names.filter(slug => SLUG.test(slug) && !taken.has(slug)).map(async slug => {
+        const spec = await readSpec(repo, slug, sha).catch(() => null)
+        if (spec && !spec.issues?.length) unplanned.push({ repo, slug, title: spec.title ?? slug, sha, updatedAt: Number(updatedAt), done: 0, total: 0 })
+      }),
+    )
+    return { ready, unplanned: unplanned.sort((a, b) => a.title.localeCompare(b.title)) }
   }
 
   async function specs(): Promise<SpecList> {
@@ -122,7 +143,13 @@ export function createRunner(config: RunnerConfig) {
         return specsOf(repo)
       }),
     )
-    return { specs: lists.flat().sort((a, b) => b.updatedAt - a.updatedAt), defaultCost: config.defaultCost, maxCost: config.maxCost }
+    return {
+      specs: lists.flatMap(l => l.ready).sort((a, b) => b.updatedAt - a.updatedAt),
+      unplanned: lists.flatMap(l => l.unplanned),
+      defaultCost: config.defaultCost,
+      issuesCost: Math.min(ISSUES_COST, config.maxCost),
+      maxCost: config.maxCost,
+    }
   }
 
   /** Runs a command in its own process group, with its output in the run's log. */
@@ -138,11 +165,11 @@ export function createRunner(config: RunnerConfig) {
     }
   }
 
-  /** Puts the checkout on the branch. Resuming a spec keeps what its last run left uncommitted. */
-  async function checkout(repo: string, slug: string, sha: string) {
+  /** Puts the checkout on the branch. `resume` keeps what the spec's last run left uncommitted. */
+  async function checkout(repo: string, slug: string, sha: string, resume: boolean) {
     rmSync(path.join(dirOf(repo), ".git/index.lock"), { force: true })
     const branch = await git(repo, "rev-parse", "--abbrev-ref", "HEAD")
-    if (branch === slug && (await git(repo, "rev-parse", "HEAD")) === sha) return
+    if (resume && branch === slug && (await git(repo, "rev-parse", "HEAD")) === sha) return
     if (await git(repo, "status", "--porcelain")) await git(repo, "stash", "push", "--quiet", "--include-untracked", "-m", `runner: left on ${branch}`)
     // Commits that never reached GitHub stay on a branch of their own.
     const unpushed = await git(repo, "rev-list", "--count", `refs/heads/${slug}`, `^${sha}`).catch(() => "0")
@@ -150,7 +177,10 @@ export function createRunner(config: RunnerConfig) {
     await git(repo, "checkout", "--quiet", "--no-track", "-B", slug, sha)
   }
 
-  async function start(repo: string, slug: string, sha: string, maxCost: number): Promise<void> {
+  type Result = [Outcome, string | null]
+
+  /** Checks what every job needs, then starts it. `prepare` returns the spec's title and the work to do once the repo is set up. */
+  async function begin(kind: Run["kind"], repo: string, slug: string, maxCost: number, prepare: () => Promise<{ title: string; job: (r: Saved) => Promise<Result> }>) {
     if (!Object.hasOwn(config.repos, repo)) throw new Refused(403, "This repo is not approved for runs")
     if (!SLUG.test(slug)) throw new Refused(400, "Invalid spec name")
     if (!(maxCost > 0 && maxCost <= config.maxCost)) throw new Refused(400, `The spending cap can be up to $${config.maxCost}`)
@@ -158,55 +188,99 @@ export function createRunner(config: RunnerConfig) {
     starting = true
     try {
       await fetch(repo)
+      const { title, job } = await prepare()
+      // Comments that could not be written belong to the last run's spec.
+      if (run?.repo !== repo || run.slug !== slug) for (const old of pending(queue)) rmSync(path.join(queue, old))
+      const next: Saved = {
+        id: String(Date.now()), kind, repo, slug, title, startedAt: Date.now() / 1000, endedAt: null, stopping: false, outcome: null, reason: null, maxCost, prUrl: null,
+      }
+      save(next)
+      work(next, job).catch(err => console.error("run failed", err))
+    } finally {
+      starting = false
+    }
+  }
+
+  async function work(r: Saved, job: (r: Saved) => Promise<Result>) {
+    let result: Result
+    try {
+      const setup = await inLog(r, "bash", ["-c", config.repos[r.repo].setup])
+      if (setup !== 0) result = ["stuck", `Setup failed:\n${readLog(r).trim().split("\n").slice(-10).join("\n")}`]
+      else result = run!.stopping ? ["stopped", null] : await job(r)
+    } catch (err) {
+      result = ["stuck", (err as Error).message]
+    }
+    if (run!.stopping && result[0] !== "finished") result = ["stopped", null]
+    await finish(...result)
+  }
+
+  /** Runs loop.sh on a spec that has issues. */
+  const start = (repo: string, slug: string, sha: string, maxCost: number) =>
+    begin("run", repo, slug, maxCost, async () => {
       const tip = await git(repo, "rev-parse", "--verify", `refs/remotes/origin/${slug}`).catch(() => null)
       if (!tip) throw new Refused(404, "No such branch")
       if (tip !== sha) throw new Refused(409, "The branch has changed. Check the spec again before you start it.")
       const spec = await readSpec(repo, slug, sha).catch(() => null)
       const open = spec?.issues?.filter(i => i.status !== "done") ?? []
       if (!open.length) throw new Refused(409, "This spec has no open issues")
-      await checkout(repo, slug, sha)
-      // Comments that could not be written belong to the last run's spec.
-      if (run?.repo !== repo || run.slug !== slug) for (const old of pending(queue)) rmSync(path.join(queue, old))
-      const startedAt = Date.now() / 1000
-      const next: Saved = {
-        id: String(Date.now()), repo, slug, title: spec?.title ?? slug, startedAt, endedAt: null, stopping: false, outcome: null, reason: null, maxCost, prUrl: null,
-      }
-      save(next)
+      await checkout(repo, slug, sha, true)
       // loop.sh counts failures from earlier runs too, so each start allows a few more.
       const limit = ATTEMPTS + Math.max(...open.map(i => i.attempts?.length ?? 0))
-      work(next, limit).catch(err => console.error("run failed", err))
-    } finally {
-      starting = false
-    }
+      return { title: spec?.title ?? slug, job: r => runLoop(r, limit) }
+    })
+
+  async function runLoop(r: Saved, attemptLimit: number): Promise<Result> {
+    const code = await inLog(r, "bash", [config.loop, `specs/${r.slug}`], {
+      MAX_COST: String(r.maxCost),
+      ISSUE_ATTEMPT_LIMIT: String(attemptLimit),
+      CLAUDE_CMD: config.claude,
+      NO_COLOR: "1",
+      RUNNER_DIR: dirOf(r.repo),
+      RUNNER_SLUG: r.slug,
+      RUNNER_QUEUE: queue,
+    })
+    const open = issuesOf(r).filter(i => i.state !== "done").length
+    if (!open) return ["finished", null]
+    // loop.sh also exits 0 when it reaches the cost ceiling.
+    if (code === 0) return ["cost_cap", `Reached the $${r.maxCost} cap with ${open} open`]
+    return ["stuck", readFailure(readLog(r)) ?? `The loop exited with code ${code}`]
   }
 
-  async function work(r: Saved, attemptLimit: number) {
-    let outcome: Outcome = "stuck"
-    let reason: string | null = null
-    try {
-      const setup = await inLog(r, "bash", ["-c", config.repos[r.repo].setup])
-      if (setup !== 0) reason = `Setup failed:\n${readLog(r).trim().split("\n").slice(-10).join("\n")}`
-      else if (!run!.stopping) {
-        const code = await inLog(r, "bash", [config.loop, `specs/${r.slug}`], {
-          MAX_COST: String(r.maxCost),
-          ISSUE_ATTEMPT_LIMIT: String(attemptLimit),
-          CLAUDE_CMD: config.claude,
-          NO_COLOR: "1",
-          RUNNER_DIR: dirOf(r.repo),
-          RUNNER_SLUG: r.slug,
-          RUNNER_QUEUE: queue,
-        })
-        const open = issuesOf(r).filter(i => i.state !== "done").length
-        if (!open) outcome = "finished"
-        // loop.sh also exits 0 when it reaches the cost ceiling.
-        else if (code === 0) [outcome, reason] = ["cost_cap", `Reached the $${r.maxCost} cap with ${open} open`]
-        else reason = readFailure(readLog(r)) ?? `The loop exited with code ${code}`
-      }
-    } catch (err) {
-      reason = (err as Error).message
-    }
-    if (run!.stopping && outcome !== "finished") [outcome, reason] = ["stopped", null]
-    await finish(outcome, reason)
+  /** Has Claude write the issues of a spec, and pushes them to the spec's branch. */
+  const writeIssues = (repo: string, slug: string, sha: string, maxCost: number, note: string) =>
+    begin("issues", repo, slug, maxCost, async () => {
+      const spec = (await specsOf(repo)).unplanned.find(s => s.slug === slug)
+      if (!spec) throw new Refused(409, "This spec already has issues, or is gone")
+      if (spec.sha !== sha) throw new Refused(409, "The spec's branch has changed. Check the spec again.")
+      const asked = run?.kind === "issues" && run.repo === repo && run.slug === slug ? run.reason : null
+      await checkout(repo, slug, sha, false)
+      return { title: spec.title, job: r => runToIssues(r, sha, note, asked) }
+    })
+
+  async function runToIssues(r: Saved, sha: string, note: string, asked: string | null): Promise<Result> {
+    const dir = `specs/${r.slug}`
+    const prompt = [
+      `/to-issues ${dir}`,
+      `This session is unattended, so nobody can answer a question. Change only files under ${dir}. Do not commit, push or start the loop. The build will run on the branch ${r.slug}, which is checked out. If the repo has a formatter, run it on the files you write.`,
+      `If the spec leaves open a decision that only the user can make and that would change the issues, write no issues. End your reply with a line that starts with "QUESTION:" and asks for it.`,
+      note && (asked ? `The last attempt ended with:\n${asked}\n\nThe user answered:\n${note}` : `A note from the user:\n${note}`),
+    ].filter(Boolean).join("\n\n")
+    const code = await inLog(r, "claude", [
+      "--model", "opus", "--permission-mode", "auto", "--max-budget-usd", String(r.maxCost), "--output-format", "stream-json", "--verbose", "-p", prompt,
+    ])
+    const { result } = readStream(readLog(r))
+    if (result?.subtype === "error_max_budget_usd") return ["cost_cap", `Reached the $${r.maxCost} cap before the issues were written`]
+    if (code !== 0 || !result || result.failed) return ["stuck", result?.text || `Claude exited with code ${code}`]
+    const question = /^\W*QUESTION:\W*([^]+)/m.exec(result.text)
+    if (question) return ["stuck", question[1].trim()]
+    const changed = (await git(r.repo, "status", "--porcelain", "--untracked-files=all", "--", ".", `:!${dir}`)).split("\n").filter(Boolean)
+    if (changed.length || (await git(r.repo, "rev-parse", "HEAD")) !== sha) return ["stuck", `Claude changed more than the spec, so nothing was pushed.\n${changed.slice(0, 10).join("\n")}`.trim()]
+    if ((await inLog(r, "bash", [config.loop, dir, "--check"], { NO_COLOR: "1" })) !== 0) return ["stuck", readFailure(readLog(r)) ?? "loop.sh does not accept the issues"]
+    if (run!.stopping) return ["stopped", null]
+    await git(r.repo, "add", "--", dir)
+    await git(r.repo, "commit", "--quiet", "-m", `specs: write the issues of ${r.slug}`)
+    await git(r.repo, "push", "--quiet", "origin", `HEAD:refs/heads/${r.slug}`)
+    return ["finished", null]
   }
 
   /** Commits and pushes the spec's final state: loop.sh leaves its last write uncommitted. */
@@ -224,6 +298,8 @@ export function createRunner(config: RunnerConfig) {
 
   async function finish(outcome: Outcome, reason: string | null) {
     const r = run!
+    // Issues that were not finished must not reach the branch, where they would look ready to run.
+    if (r.kind === "issues") return save({ ...r, endedAt: Date.now() / 1000, stopping: false, outcome, reason })
     const prUrl = await exec("gh", ["pr", "list", "--repo", r.repo, "--head", r.slug, "--state", "all", "--limit", "1", "--json", "url", "--jq", ".[0].url // empty"]).then(
       ({ stdout }) => stdout.trim() || null,
       err => (console.error("pull request lookup failed", (err as Error).message), null),
@@ -256,6 +332,7 @@ export function createRunner(config: RunnerConfig) {
 
   async function comment(id: string, issueId: string, text: string) {
     if (!run || run.id !== id) throw new Refused(409, "Another run has started since")
+    if (run.kind === "issues" && run.outcome !== "finished") throw new Refused(409, "The issues are not written yet")
     const spec = JSON.parse(readFileSync(path.join(dirOf(run.repo), "specs", run.slug, "spec.json"), "utf8")) as SpecFile
     if (!spec.issues?.find(i => i.id === issueId)?.body) throw new Refused(404, "No such issue")
     if (starting) throw new Refused(409, "The runner is busy. Try again in a moment.")
@@ -273,6 +350,7 @@ export function createRunner(config: RunnerConfig) {
     current,
     specs,
     start,
+    writeIssues,
     stop,
     comment,
     /** Records a run that a restart cut short. Call it before accepting requests. */

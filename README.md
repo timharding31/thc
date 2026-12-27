@@ -83,6 +83,8 @@ On Android, the installed app appears in the share sheet. After the manifest cha
 - **A comment waits until `loop.sh` next calls Claude.** `loop.sh` fails an issue whose file has uncommitted changes.
 - **The cap is on the Claude CLI's cost estimate.** `loop.sh` checks it between issues, so a run can go past it by one issue.
 
+Runs also lists specs that have no issues yet. **Write issues** has Claude run `/to-issues` on one, checks the result with `loop.sh --check`, and pushes it to the spec's branch. Nothing is pushed if the check fails, if Claude changed anything outside the spec, or if it has a question. A question shows on the page; answer it in the note when you try again.
+
 To install or update it, run `pnpm --filter @thc/runner build`, copy `apps/runner` to the server, and run `sudo box/install.sh` there. An update ends a run in progress. Approved repos and caps are in `/etc/spec-runner.json`. The first time, sign its user in:
 
 ```bash

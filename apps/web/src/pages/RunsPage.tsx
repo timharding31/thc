@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Issue, Outcome, Run, SpecList, SpecRef } from "@thc/runner/types"
 import { Badge, Button, Input, Pressable, Sheet, Textarea, type Tone } from "@thc/ui"
-import { Circle, CircleCheck, CircleDot, ExternalLink, GitPullRequest, Play, Square } from "lucide-react"
+import { Circle, CircleCheck, CircleDot, ExternalLink, GitPullRequest, ListPlus, Play, Square } from "lucide-react"
 import { useCallback, useState } from "react"
 import { Empty, ErrorNote, Page, SectionTitle } from "../components/Bits"
 import { api } from "../lib/api"
@@ -38,16 +38,26 @@ export function RunsPage() {
         <ErrorNote error={error ?? list.error} />
         {run && <RunCard key={run.id} run={run} />}
         {!running && list.data && (
-          <section>
-            <SectionTitle>Ready to run</SectionTitle>
-            <div className="grid grid-cols-1 gap-2.5">
-              {list.data.specs.map(spec => <SpecCard key={`${spec.repo}/${spec.slug}`} spec={spec} limits={list.data} />)}
-            </div>
-            {!list.data.specs.length && <Empty>No specs are ready. Add issues to one with /to-issues, then push it on a branch with the spec's name.</Empty>}
-          </section>
+          <>
+            <SpecSection title="Ready to run" kind="run" specs={list.data.specs} limits={list.data} />
+            <SpecSection title="Needs issues" kind="issues" specs={list.data.unplanned} limits={list.data} />
+            {!list.data.specs.length && !list.data.unplanned.length && <Empty>No open specs. Write one with /to-spec and merge it.</Empty>}
+          </>
         )}
       </div>
     </Page>
+  )
+}
+
+function SpecSection({ title, kind, specs, limits }: { title: string; kind: Run["kind"]; specs: SpecRef[]; limits: SpecList }) {
+  if (!specs.length) return null
+  return (
+    <section>
+      <SectionTitle>{title}</SectionTitle>
+      <div className="grid grid-cols-1 gap-2.5">
+        {specs.map(spec => <SpecCard key={`${spec.repo}/${spec.slug}`} spec={spec} kind={kind} limits={limits} />)}
+      </div>
+    </section>
   )
 }
 
@@ -56,7 +66,8 @@ function RunCard({ run }: { run: Run }) {
   const [stopping, setStopping] = useState(false)
   const [shown, setShown] = useState<string | null>(null)
   const done = run.issues.filter(i => i.state === "done").length
-  const [label, tone] = run.outcome ? OUTCOMES[run.outcome] : ([run.stopping ? "Stopping" : "Running", "brand"] as const)
+  const writing = run.kind === "issues"
+  const [label, tone] = run.outcome ? OUTCOMES[run.outcome] : ([run.stopping ? "Stopping" : writing ? "Writing issues" : "Running", "brand"] as const)
   const issue = run.issues.find(i => i.id === shown)
   return (
     <article className="rounded-lg border border-line bg-card p-4 shadow-card">
@@ -65,11 +76,15 @@ function RunCard({ run }: { run: Run }) {
         <Badge tone={tone}>{label}</Badge>
       </div>
       {/* The line below says the same in words. */}
-      <div aria-hidden className="mt-3 h-1.5 overflow-hidden rounded-full bg-wash-strong">
-        <div style={{ width: `${(100 * done) / (run.issues.length || 1)}%` }} className="h-full rounded-full bg-brand" />
-      </div>
+      {!writing && (
+        <div aria-hidden className="mt-3 h-1.5 overflow-hidden rounded-full bg-wash-strong">
+          <div style={{ width: `${(100 * done) / (run.issues.length || 1)}%` }} className="h-full rounded-full bg-brand" />
+        </div>
+      )}
       <p className="mt-1 text-sm text-dim tabular-nums">
-        {done} of {run.issues.length} done · {duration((run.endedAt ?? now) - run.startedAt)} · about {dollars(run.cost)} of {dollars(run.maxCost)}
+        {!writing && `${done} of ${run.issues.length} done · `}
+        {writing && run.outcome === "finished" && `${run.issues.length} issues written · `}
+        {duration((run.endedAt ?? now) - run.startedAt)} · about {dollars(run.cost)} of {dollars(run.maxCost)}
       </p>
       {run.reason && <p className="mt-3 max-h-60 overflow-y-auto rounded-md bg-subtle p-3 text-sm break-words whitespace-pre-wrap">{run.reason}</p>}
       <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
@@ -91,7 +106,7 @@ function RunCard({ run }: { run: Run }) {
           {run.activity.map((line, i) => <div key={i} className="truncate">{line}</div>)}
         </div>
       )}
-      <ul className="mt-3 border-t border-line pt-1.5">
+      <ul className="mt-3 border-t border-line pt-1.5 empty:hidden">
         {run.issues.map(i => (
           <li key={i.id}>
             <Pressable onClick={() => setShown(i.id)} className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-1 py-1.5 text-sm hover:bg-wash">
@@ -106,7 +121,7 @@ function RunCard({ run }: { run: Run }) {
         {issue && <IssueDetail key={issue.id} run={run} issue={issue} onDone={() => setShown(null)} />}
       </Sheet>
       <Sheet open={stopping} onOpenChange={setStopping} title="Stop this run?">
-        <StopForm id={run.id} onDone={() => setStopping(false)} />
+        <StopForm run={run} onDone={() => setStopping(false)} />
       </Sheet>
     </article>
   )
@@ -118,10 +133,10 @@ function IssueIcon({ issue, live }: { issue: Issue; live: boolean }) {
   return <Circle aria-label="Open" className="size-4 shrink-0 text-faint" />
 }
 
-function StopForm({ id, onDone }: { id: string; onDone: () => void }) {
+function StopForm({ run, onDone }: { run: Run; onDone: () => void }) {
   const client = useQueryClient()
   const stop = useMutation({
-    mutationFn: () => api.stopSpec(id),
+    mutationFn: () => api.stopSpec(run.id),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: keys.run })
       onDone()
@@ -129,7 +144,9 @@ function StopForm({ id, onDone }: { id: string; onDone: () => void }) {
   })
   return (
     <div className="grid gap-3 pt-1">
-      <p className="text-sm">The issue in progress starts over in the next run. Finished issues are kept.</p>
+      <p className="text-sm">
+        {run.kind === "issues" ? "The issues written so far are not kept." : "The issue in progress starts over in the next run. Finished issues are kept."}
+      </p>
       <ErrorNote error={stop.error} />
       <Button variant="danger" disabled={stop.isPending} onClick={() => stop.mutate()}>Stop</Button>
     </div>
@@ -173,7 +190,7 @@ function IssueDetail({ run, issue, onDone }: { run: Run; issue: Issue; onDone: (
   )
 }
 
-function SpecCard({ spec, limits }: { spec: SpecRef; limits: SpecList }) {
+function SpecCard({ spec, kind, limits }: { spec: SpecRef; kind: Run["kind"]; limits: SpecList }) {
   const now = useNow()
   const [starting, setStarting] = useState(false)
   return (
@@ -181,27 +198,32 @@ function SpecCard({ spec, limits }: { spec: SpecRef; limits: SpecList }) {
       <div className="min-w-0 flex-1">
         <h3 className="font-semibold break-words text-strong">{spec.title}</h3>
         <p className="text-sm break-words text-dim">
-          {spec.repo.split("/")[1]} · {spec.done} of {spec.total} done · {timeAgo(spec.updatedAt, now)}
+          {spec.repo.split("/")[1]}
+          {kind === "run" && ` · ${spec.done} of ${spec.total} done · ${timeAgo(spec.updatedAt, now)}`}
         </p>
       </div>
       <Button size="sm" onClick={() => setStarting(true)}>
-        <Play className="size-3.5" />
-        Start
+        {kind === "run" ? <Play className="size-3.5" /> : <ListPlus className="size-3.5" />}
+        {kind === "run" ? "Start" : "Write issues"}
       </Button>
       <Sheet open={starting} onOpenChange={setStarting} title={spec.title}>
-        <StartForm spec={spec} limits={limits} onDone={() => setStarting(false)} />
+        <StartForm spec={spec} kind={kind} limits={limits} onDone={() => setStarting(false)} />
       </Sheet>
     </article>
   )
 }
 
-function StartForm({ spec, limits, onDone }: { spec: SpecRef; limits: SpecList; onDone: () => void }) {
+function StartForm({ spec, kind, limits, onDone }: { spec: SpecRef; kind: Run["kind"]; limits: SpecList; onDone: () => void }) {
   const client = useQueryClient()
-  const [cap, setCap] = useState(String(limits.defaultCost))
+  const [cap, setCap] = useState(String(kind === "run" ? limits.defaultCost : limits.issuesCost))
+  const [note, setNote] = useState("")
   // The list refreshes while the sheet is open, so start the commit that the sheet opened with.
   const [{ repo, slug, sha }] = useState(spec)
   const start = useMutation({
-    mutationFn: () => api.startSpec({ repo, slug, sha, maxCost: Number(cap) }),
+    mutationFn: () => {
+      const body = { repo, slug, sha, maxCost: Number(cap) }
+      return kind === "run" ? api.startSpec(body) : api.writeIssues({ ...body, note: note.trim() })
+    },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: keys.run })
       onDone()
@@ -229,8 +251,9 @@ function StartForm({ spec, limits, onDone }: { spec: SpecRef; limits: SpecList; 
         <label htmlFor="run-cap" className="text-compact font-semibold text-dim">Spending cap, in estimated dollars</label>
         <Input id="run-cap" type="number" inputMode="decimal" required min={1} max={limits.maxCost} step="any" value={cap} onChange={e => setCap(e.target.value)} />
       </div>
+      {kind === "issues" && <Textarea rows={3} aria-label="Note" placeholder="Add a note or an answer for Claude" maxLength={8000} value={note} onChange={e => setNote(e.target.value)} />}
       <ErrorNote error={start.error} />
-      <Button type="submit" variant="primary" disabled={start.isPending}>{start.isPending ? "Starting" : "Start run"}</Button>
+      <Button type="submit" variant="primary" disabled={start.isPending}>{start.isPending ? "Starting" : kind === "run" ? "Start run" : "Write issues"}</Button>
     </form>
   )
 }

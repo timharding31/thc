@@ -827,7 +827,7 @@ describe("mcp", () => {
 
 describe("spec runs", () => {
   const spec = { repo: "me/app", slug: "demo", title: "Demo", sha: "abc", updatedAt: 1, done: 0, total: 2 }
-  const ended = { id: "7", repo: "me/app", slug: "demo", title: "Demo", endedAt: 2, outcome: "stuck", reason: "Tests failed", prUrl: null }
+  const ended = { id: "7", kind: "run", issues: [], repo: "me/app", slug: "demo", title: "Demo", endedAt: 2, outcome: "stuck", reason: "Tests failed", prUrl: null }
   let run: object | null
   let calls: { url?: string; body: unknown }[]
   let refuse: string | null
@@ -859,6 +859,12 @@ describe("spec runs", () => {
     refuse = "Another run is in progress"
     const res = await call("POST", "/api/specs/start", start)
     expect([res.status, await res.json()]).toMatchObject([409, { error: refuse }])
+  })
+  it("lets the user have issues written, and copes with a runner that is too old for it", async () => {
+    const body = { ...start, note: "" }
+    expect((await call("POST", "/api/specs/issues", body)).status).toBe(202)
+    expect(calls).toEqual([{ url: "/issues", body }])
+    expect(await (await call("GET", "/api/specs")).json()).toMatchObject({ specs: [spec], unplanned: [] })
   })
   it("lets Hermes suggest a run, which stays a suggestion until the user starts it", async () => {
     expect(await tool("spec_runs", {})).toContain("demo")
