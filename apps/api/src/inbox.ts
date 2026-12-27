@@ -165,7 +165,7 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       const itemId = `ended:${id}`
       if (!insert.run(itemId, "worth_seeing", finished ? "finished" : "failed", "", "runner", title, summary, null, now()).changes) return
       bus.emit({ type: "inbox" })
-      await push.send({ title, body: summary, url: "/runs", tag: "spec-run", itemId })
+      await push.send({ title, body: summary, url: "/runs", tag: `spec-run:${id}`, itemId })
     },
     hasIdea: (id: string) => Boolean(db.prepare("SELECT 1 FROM inbox WHERE id = ? AND kind = 'idea'").get(id)),
     /** Ties an idea to the thread that discusses it, and closes it. */

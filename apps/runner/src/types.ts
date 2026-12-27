@@ -11,7 +11,7 @@ export interface Issue {
   attempts: { reason: string; detail: string }[]
 }
 
-/** The run in progress, or the last one. */
+/** A job in progress, or the last one of its kind and repo. */
 export interface Run {
   id: string
   /** "run" builds a spec. "issues" has Claude write the issues of a spec that has none. */

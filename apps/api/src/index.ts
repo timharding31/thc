@@ -8,7 +8,7 @@ import { createPush } from "./push"
 
 const config = loadConfig()
 const db = openDb(config.dbPath)
-const { app, machine, threads, checkRun } = createApp({
+const { app, machine, threads, checkRuns } = createApp({
   config,
   db,
   hermes: createHermes(config),
@@ -28,7 +28,7 @@ if (config.socket) {
   servers.push(createAdaptorServer({ fetch: app.fetch }).listen(config.socket, () => console.log(`thc listening on ${config.socket}`)))
 }
 
-if (config.runnerSocket) setInterval(() => void checkRun().catch(err => console.error("run check failed", (err as Error).message)), 15_000)
+if (config.runnerSocket) setInterval(() => void checkRuns().catch(err => console.error("run check failed", (err as Error).message)), 15_000)
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {

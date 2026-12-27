@@ -829,15 +829,18 @@ describe("spec runs", () => {
   const spec = { repo: "me/app", slug: "demo", title: "Demo", sha: "abc", updatedAt: 1, done: 0, total: 2 }
   const ended = { id: "7", kind: "run", issues: [], repo: "me/app", slug: "demo", title: "Demo", endedAt: 2, outcome: "stuck", reason: "Tests failed", prUrl: null }
   let run: object | null
+  let old: boolean
   let calls: { url?: string; body: unknown }[]
   let refuse: string | null
   beforeEach(async () => {
     run = null
+    old = false
     calls = []
     refuse = null
     const fake = createServer(async (req, res) => {
       if (req.method === "POST") calls.push({ url: req.url, body: JSON.parse(await text(req)) })
-      const body = refuse ? { error: refuse } : req.url === "/run" ? { run } : req.url === "/specs" ? { specs: [spec], defaultCost: 50, maxCost: 100 } : { ok: true }
+      if (old && req.url === "/runs") return void res.writeHead(404).end(JSON.stringify({ error: "Not found" }))
+      const body = refuse ? { error: refuse } : req.url === "/run" ? { run } : req.url === "/runs" ? { runs: run ? [run] : [] } : req.url === "/specs" ? { specs: [spec], defaultCost: 50, maxCost: 100 } : { ok: true }
       res.writeHead(refuse ? 409 : 200).end(JSON.stringify(body))
     }).listen(path.join(dir, "runner.sock"))
     onTestFinished(() => void fake.close())
@@ -860,6 +863,12 @@ describe("spec runs", () => {
     const res = await call("POST", "/api/specs/start", start)
     expect([res.status, await res.json()]).toMatchObject([409, { error: refuse }])
   })
+  it("reads the runs of a runner that is older than the app", async () => {
+    old = true
+    expect(await (await call("GET", "/api/specs/runs")).json()).toEqual({ runs: [] })
+    run = ended
+    expect(await (await call("GET", "/api/specs/runs")).json()).toEqual({ runs: [ended] })
+  })
   it("lets the user have issues written, and copes with a runner that is too old for it", async () => {
     const body = { ...start, note: "" }
     expect((await call("POST", "/api/specs/issues", body)).status).toBe(202)
@@ -880,15 +889,15 @@ describe("spec runs", () => {
     expect(await inbox()).toMatchObject([{ resolvedAt: null }])
   })
   it("reports a run that ended once, unless the user stopped it", async () => {
-    await server.checkRun()
+    await server.checkRuns()
     run = { ...ended, endedAt: null, outcome: null }
-    await server.checkRun()
+    await server.checkRuns()
     run = { ...ended, id: "6", outcome: "stopped" }
-    await server.checkRun()
+    await server.checkRuns()
     expect(sent).toEqual([])
     run = ended
-    await server.checkRun()
-    await server.checkRun()
+    await server.checkRuns()
+    await server.checkRuns()
     expect(sent).toMatchObject([{ title: "Demo", body: "Tests failed", url: "/runs", itemId: "ended:7" }])
     expect(await inbox()).toMatchObject([{ kind: "failed" }])
   })

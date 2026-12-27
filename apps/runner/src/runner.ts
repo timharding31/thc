@@ -9,7 +9,7 @@ import type { Issue, Outcome, Run, SpecList, SpecRef } from "./types.ts"
 const exec = promisify(execFile)
 
 export interface RunnerConfig {
-  /** Holds the checkouts, logs, waiting comments and the record of the last run. */
+  /** Holds the checkouts, logs, waiting comments and the record of each slot's last run. */
   home: string
   loop: string
   /** What loop.sh runs in place of `claude`. It splits this at spaces. */
@@ -34,12 +34,18 @@ type Saved = Omit<Run, "issues" | "activity" | "cost">
 const ATTEMPTS = 3
 /** Dollars. Writing issues reads a lot of code but builds nothing. */
 const ISSUES_COST = 20
+/** The slot that writes issues. The others are named after their repo, which always has "--" in it. */
+const ISSUES = "issues"
 const SLUG = /^[a-zA-Z0-9][\w.-]{0,99}$/
 
-export function createRunner(config: RunnerConfig) {
-  const file = path.join(config.home, "run.json")
-  const queue = path.join(config.home, "comments")
-  for (const dir of [queue, path.join(config.home, "logs"), path.join(config.home, "repos")]) mkdirSync(dir, { recursive: true })
+const nameOf = (repo: string) => repo.replace("/", "--")
+const recordOf = (config: RunnerConfig, slot: string) => path.join(config.home, "runs", `${slot}.json`)
+
+/** Does one job at a time, and remembers the last one. Its checkouts belong to it alone. */
+function createSlot(config: RunnerConfig, name: string, checkouts: string) {
+  const file = recordOf(config, name)
+  const queue = path.join(config.home, "comments", name)
+  for (const dir of [queue, path.join(config.home, "logs"), path.join(config.home, checkouts)]) mkdirSync(dir, { recursive: true })
 
   // Records from before the runner could write issues have no kind.
   let run: Saved | null = existsSync(file) ? { kind: "run", ...(JSON.parse(readFileSync(file, "utf8")) as Omit<Saved, "kind">) } : null
@@ -48,7 +54,7 @@ export function createRunner(config: RunnerConfig) {
   /** Shown when loop.sh is halfway through writing spec.json. */
   let lastIssues: Issue[] = []
 
-  const dirOf = (repo: string) => path.join(config.home, "repos", repo.replace("/", "--"))
+  const dirOf = (repo: string) => path.join(config.home, checkouts, nameOf(repo))
   const logOf = (r: Saved) => path.join(config.home, "logs", `${r.id}.log`)
   const readLog = (r: Saved) => (existsSync(logOf(r)) ? readFileSync(logOf(r), "utf8") : "")
   const placeOf = (r: Saved) => ({ dir: dirOf(r.repo), slug: r.slug, queue })
@@ -135,11 +141,9 @@ export function createRunner(config: RunnerConfig) {
   }
 
   async function specs(): Promise<SpecList> {
-    // The checkout belongs to the run while there is one, so the list then shows the last fetch.
-    const busy = starting || (run && !run.endedAt)
     const lists = await Promise.all(
       Object.keys(config.repos).map(async repo => {
-        if (!busy) await fetch(repo)
+        await fetch(repo)
         return specsOf(repo)
       }),
     )
@@ -184,7 +188,7 @@ export function createRunner(config: RunnerConfig) {
     if (!Object.hasOwn(config.repos, repo)) throw new Refused(403, "This repo is not approved for runs")
     if (!SLUG.test(slug)) throw new Refused(400, "Invalid spec name")
     if (!(maxCost > 0 && maxCost <= config.maxCost)) throw new Refused(400, `The spending cap can be up to $${config.maxCost}`)
-    if (starting || (run && !run.endedAt)) throw new Refused(409, "Another run is in progress")
+    if (starting || (run && !run.endedAt)) throw new Refused(409, name === ISSUES ? "Issues are being written for another spec" : "A build of this repo is in progress")
     starting = true
     try {
       await fetch(repo)
@@ -192,7 +196,7 @@ export function createRunner(config: RunnerConfig) {
       // Comments that could not be written belong to the last run's spec.
       if (run?.repo !== repo || run.slug !== slug) for (const old of pending(queue)) rmSync(path.join(queue, old))
       const next: Saved = {
-        id: String(Date.now()), kind, repo, slug, title, startedAt: Date.now() / 1000, endedAt: null, stopping: false, outcome: null, reason: null, maxCost, prUrl: null,
+        id: `${Date.now()}-${name}`, kind, repo, slug, title, startedAt: Date.now() / 1000, endedAt: null, stopping: false, outcome: null, reason: null, maxCost, prUrl: null,
       }
       save(next)
       work(next, job).catch(err => console.error("run failed", err))
@@ -263,7 +267,7 @@ export function createRunner(config: RunnerConfig) {
     const dir = `specs/${r.slug}`
     const prompt = [
       `/to-issues ${dir}`,
-      `This session is unattended, so nobody can answer a question. Change only files under ${dir}. Do not commit, push or start the loop. The build will run on the branch ${r.slug}, which is checked out. If the repo has a formatter, run it on the files you write.`,
+      `This session is unattended, so nobody can answer a question. Change only files under ${dir}. Do not commit, push or start the loop. Another build may be using this machine, so do not run test suites, start servers or touch the database. The build will run on the branch ${r.slug}, which is checked out. If the repo has a formatter, run it on the files you write.`,
       `If the spec leaves open a decision that only the user can make and that would change the issues, write no issues. End your reply with a line that starts with "QUESTION:" and asks for it.`,
       note && (asked ? `The last attempt ended with:\n${asked}\n\nThe user answered:\n${note}` : `A note from the user:\n${note}`),
     ].filter(Boolean).join("\n\n")
@@ -350,15 +354,62 @@ export function createRunner(config: RunnerConfig) {
 
   return {
     current,
+    isStarting: () => starting,
     specs,
     start,
     writeIssues,
     stop,
     comment,
-    /** Records a run that a restart cut short. Call it before accepting requests. */
+    /** Records a run that a restart cut short. */
     async recover() {
       if (run && !run.endedAt) await finish(run.stopping ? "stopped" : "interrupted", run.stopping ? null : "The lab server or the runner restarted")
     },
+  }
+}
+
+/** Builds one spec per repo at a time, and writes the issues of one spec alongside. */
+export function createRunner(config: RunnerConfig) {
+  mkdirSync(path.join(config.home, "runs"), { recursive: true })
+  // The runner used to do one job at a time, and kept one record.
+  const old = path.join(config.home, "run.json")
+  if (existsSync(old)) {
+    const { kind, repo } = JSON.parse(readFileSync(old, "utf8")) as Saved
+    renameSync(old, recordOf(config, kind === "issues" ? ISSUES : nameOf(repo)))
+  }
+
+  const builds = new Map(Object.keys(config.repos).map(repo => [repo, createSlot(config, nameOf(repo), "repos")]))
+  // This slot also lists the specs: a fetch in its checkouts cannot get in the way of a build.
+  const issues = createSlot(config, ISSUES, "issues")
+  const slots = [...builds.values(), issues]
+
+  /** The jobs in progress and the last one of each slot. Written issues are left out once their spec is being built. */
+  function runs(): Run[] {
+    const all = slots.map(s => s.current()).filter(r => r !== null)
+    return all
+      .filter(r => r.kind === "run" || !all.some(b => b.kind === "run" && b.repo === r.repo && b.slug === r.slug && b.startedAt > r.startedAt))
+      .sort((a, b) => Number(Boolean(a.endedAt)) - Number(Boolean(b.endedAt)) || b.startedAt - a.startedAt)
+  }
+  function slotOf(id: string) {
+    const run = runs().find(r => r.id === id)
+    if (!run) throw new Refused(409, "Another run has started since")
+    // Its branch is about to be read, so a new commit on it would be missed.
+    if (run.kind === "issues" && builds.get(run.repo)?.isStarting()) throw new Refused(409, "The runner is busy. Try again in a moment.")
+    return run.kind === "issues" ? issues : builds.get(run.repo)!
+  }
+
+  return {
+    runs,
+    specs: issues.specs,
+    async start(repo: string, slug: string, sha: string, maxCost: number) {
+      const slot = builds.get(repo)
+      if (!slot) throw new Refused(403, "This repo is not approved for runs")
+      await slot.start(repo, slug, sha, maxCost)
+    },
+    writeIssues: issues.writeIssues,
+    stop: (id: string) => slotOf(id).stop(id),
+    comment: async (id: string, issueId: string, text: string) => slotOf(id).comment(id, issueId, text),
+    /** Call it before accepting requests. */
+    recover: () => Promise.all(slots.map(s => s.recover())),
   }
 }
 

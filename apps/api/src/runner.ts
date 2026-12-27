@@ -1,7 +1,7 @@
 import { request } from "node:http"
 import { text } from "node:stream/consumers"
 import type { Run, SpecList } from "@thc/runner/types"
-import { HermesError } from "./hermes"
+import { HermesError, isGone } from "./hermes"
 
 export type RunnerClient = ReturnType<typeof createRunnerClient>
 
@@ -25,7 +25,16 @@ export function createRunnerClient(socketPath: string) {
   }
 
   return {
-    run: async () => (await call<{ run: Run | null }>("GET", "/run")).run,
+    async runs(): Promise<Run[]> {
+      try {
+        return (await call<{ runs: Run[] }>("GET", "/runs")).runs
+      } catch (err) {
+        if (!isGone(err)) throw err
+        // The runner is updated by hand. One that is older than this app does one job at a time.
+        const { run } = await call<{ run: Run | null }>("GET", "/run")
+        return run ? [run] : []
+      }
+    },
     // The runner is updated by hand, so it can be older than this app and leave these two out.
     specs: async (): Promise<SpecList> => ({ unplanned: [], issuesCost: 0, ...(await call<Omit<SpecList, "unplanned" | "issuesCost">>("GET", "/specs")) }),
     start: (body: { repo: string; slug: string; sha: string; maxCost: number }) => call("POST", "/start", body),

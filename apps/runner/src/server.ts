@@ -19,7 +19,7 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
 export function createRunnerServer(runner: Runner): Server {
   async function answer(req: IncomingMessage): Promise<unknown> {
     const route = `${req.method} ${req.url}`
-    if (route === "GET /run") return { run: runner.current() }
+    if (route === "GET /runs") return { runs: runner.runs() }
     if (route === "GET /specs") return runner.specs()
     if (req.method !== "POST") throw new Refused(404, "Not found")
     const body = await readBody(req)
