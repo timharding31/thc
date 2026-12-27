@@ -19,6 +19,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@thc/runner": "workspace:*",
     "@types/node": "^24.0.0",
     "@types/web-push": "^3.6.4",
     "vitest": "^3.2.0"

@@ -45,12 +45,24 @@ importers:
         specifier: ^4.3.6
         version: 4.6.7
     devDependencies:
+      '@thc/runner':
+        specifier: workspace:*
+        version: link:../runner
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5
       '@types/web-push':
         specifier: ^3.6.4
         version: 3.6.4
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16)
+
+  apps/runner:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
       vitest:
         specifier: ^3.2.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16)
@@ -100,6 +112,9 @@ importers:
       '@tailwindcss/vite':
         specifier: ^4.1.4
         version: 4.3.5(vite@6.4.6(@types/node@24.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16))
+      '@thc/runner':
+        specifier: workspace:*
+        version: link:../runner
       '@types/node':
         specifier: ^24.19.5
         version: 24.19.5
@@ -3411,7 +3426,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 1.19.20(hono@4.13.27)
       ajv: 8.20.0
-      ajv-formats: 3.0.1
+      ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.1.2
@@ -3923,8 +3938,8 @@ snapshots:
 
   agent-base@7.1.4: {}
 
-  ajv-formats@3.0.1:
-    dependencies:
+  ajv-formats@3.0.1(ajv@8.20.0):
+    optionalDependencies:
       ajv: 8.20.0
 
   ajv@8.20.0:

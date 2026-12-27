@@ -1,0 +1,19 @@
+[Unit]
+Description=Spec runner
+Requires=spec-runner.socket
+After=spec-runner.socket network-online.target user@1100.service
+Wants=network-online.target user@1100.service
+
+[Service]
+User=spec-runner
+StateDirectory=spec-runner
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/spec-runner
+Environment=PATH=/home/spec-runner/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=XDG_RUNTIME_DIR=/run/user/1100 DOCKER_HOST=unix:///run/user/1100/docker.sock
+ExecStart=/usr/bin/node /opt/spec-runner/dist/index.js /etc/spec-runner.json
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
+import type { Run } from "@thc/runner/types"
 import { z } from "zod"
 import { now, type Db } from "./db"
 import type { EventBus } from "./events"
@@ -10,7 +11,7 @@ import type { Threads } from "./threads"
 export interface InboxItem {
   id: string
   bucket: "needs_you" | "worth_seeing"
-  kind: "approval" | "clarify" | "other" | "finished" | "failed" | "idea"
+  kind: "approval" | "clarify" | "other" | "finished" | "failed" | "idea" | "run"
   sessionId: string
   platform: string
   personaId: string | null
@@ -43,6 +44,8 @@ const payloadSchema = z.object({
   extra: z.record(z.string(), z.unknown()).default({}),
 })
 type Payload = z.infer<typeof payloadSchema>
+
+export const suggestionId = (repo: string, slug: string) => `run:${repo}/${slug}`
 
 export type Inbox = ReturnType<typeof createInbox>
 
@@ -141,6 +144,27 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
         .run(`idea:${idea_id}`, title, summary, JSON.stringify({ target, proposal, sources }), now()).changes > 0
       if (added) bus.emit({ type: "inbox" })
       return added
+    },
+    /** Asks the user to start a run. False when they have not dealt with an earlier request for the same spec. */
+    suggestRun({ repo, slug, title }: { repo: string; slug: string; title: string }, why: string): boolean {
+      const added = db
+        .prepare(
+          `INSERT INTO inbox (id, bucket, kind, session_id, platform, title, summary, created_at) VALUES (?, 'worth_seeing', 'run', '', 'runner', ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET title = excluded.title, summary = excluded.summary, created_at = excluded.created_at, resolved_at = NULL WHERE resolved_at IS NOT NULL`,
+        )
+        .run(suggestionId(repo, slug), `Run ${title}?`, why, now()).changes > 0
+      if (added) bus.emit({ type: "inbox" })
+      return added
+    },
+    /** Reports a run that ended, once. The user already knows about a run that they stopped. */
+    async runEnded({ id, title, outcome, reason, prUrl }: Run) {
+      if (!outcome || outcome === "stopped") return
+      const finished = outcome === "finished"
+      const summary = (finished ? (prUrl ? "Finished. The pull request is ready." : "Finished, but there is no pull request.") : (reason ?? "The run stopped before it finished")).slice(0, 240)
+      const itemId = `ended:${id}`
+      if (!insert.run(itemId, "worth_seeing", finished ? "finished" : "failed", "", "runner", title, summary, null, now()).changes) return
+      bus.emit({ type: "inbox" })
+      await push.send({ title, body: summary, url: "/runs", tag: "spec-run", itemId })
     },
     hasIdea: (id: string) => Boolean(db.prepare("SELECT 1 FROM inbox WHERE id = ? AND kind = 'idea'").get(id)),
     /** Ties an idea to the thread that discusses it, and closes it. */

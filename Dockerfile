@@ -5,6 +5,7 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
 COPY packages/ui/package.json packages/ui/
 COPY packages/gen-ui/package.json packages/gen-ui/
 COPY apps/api/package.json apps/api/
+COPY apps/runner/package.json apps/runner/
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile
 COPY . .

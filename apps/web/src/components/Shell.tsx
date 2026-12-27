@@ -1,9 +1,9 @@
 import { Pressable } from "@thc/ui"
-import { Brain, CalendarClock, Home, Inbox, Pin, Search, Settings, type LucideIcon } from "lucide-react"
+import { Brain, CalendarClock, Home, Inbox, ListChecks, Pin, Search, Settings, type LucideIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { NavLink, Outlet, useLocation, useMatch } from "react-router"
 import type { Thread } from "../lib/api"
-import { useInbox, usePrefetchThread, useThreads } from "../lib/hooks"
+import { useBootstrap, useInbox, usePrefetchThread, useThreads } from "../lib/hooks"
 import { closeNotifications } from "../lib/push"
 import { Avatar } from "./Bits"
 import "./tabs.css"
@@ -12,9 +12,15 @@ const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/", label: "Home", icon: Home },
   { to: "/inbox", label: "Inbox", icon: Inbox },
   { to: "/jobs", label: "Jobs", icon: CalendarClock },
+  { to: "/runs", label: "Runs", icon: ListChecks },
   { to: "/memory", label: "Memory", icon: Brain },
   { to: "/settings", label: "Settings", icon: Settings },
 ]
+
+function useNav() {
+  const runs = useBootstrap().data?.runs
+  return runs ? NAV : NAV.filter(n => n.to !== "/runs")
+}
 
 function useNeedsYou() {
   return useInbox().data?.filter(i => i.bucket === "needs_you" && !i.resolvedAt).length ?? 0
@@ -28,13 +34,14 @@ export function ThreadStatus({ thread }: { thread: Thread }) {
 }
 
 function Sidebar({ onSearch }: { onSearch: () => void }) {
+  const nav = useNav()
   const needs = useNeedsYou()
   const { data: threads } = useThreads()
   const prefetch = usePrefetchThread()
   return (
     <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-subtle md:flex">
       <nav className="grid gap-0.5 p-2.5">
-        {NAV.map(({ to, label, icon: Icon }) => (
+        {nav.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
@@ -74,23 +81,24 @@ function Sidebar({ onSearch }: { onSearch: () => void }) {
 }
 
 function Tabs() {
+  const nav = useNav()
   const needs = useNeedsYou()
   const { pathname } = useLocation()
-  const at = NAV.findIndex(n => n.to === pathname)
+  const at = nav.findIndex(n => n.to === pathname)
   const [tap, setTap] = useState({ to: "", count: 0 })
   return (
     <nav className="relative flex shrink-0 border-t border-line bg-subtle pb-safe md:hidden">
       {at >= 0 && (
-        <span aria-hidden style={{ translate: `${at * 100}%` }} className="absolute top-1.5 left-0 flex w-1/5 justify-center transition-transform duration-300 ease-snappy">
-          <span className="h-7 w-13 rounded-full bg-wash-strong" />
+        <span aria-hidden style={{ translate: `${at * 100}%` }} className={`absolute top-1 left-0 h-12 px-1 ${nav.length === 6 ? "w-1/6" : "w-1/5"} transition-transform duration-300 ease-snappy`}>
+          <span className="block size-full rounded-xl bg-wash-strong" />
         </span>
       )}
-      {NAV.map(({ to, label, icon: Icon }) => (
+      {nav.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
           onClick={() => setTap(t => ({ to, count: t.count + 1 }))}
-          className={({ isActive }) => `group relative flex h-14 flex-1 flex-col items-center justify-center gap-1.5 text-2xs font-medium ${isActive ? "text-brand-text" : "text-dim"}`}
+          className={({ isActive }) => `group relative flex h-14 flex-1 flex-col items-center justify-center gap-1 text-2xs font-medium ${isActive ? "text-brand-text" : "text-dim"}`}
         >
           <span className="relative transition-transform duration-120 ease-snappy group-active:scale-80">
             {/* A new key restarts the icon's move on every tap. */}

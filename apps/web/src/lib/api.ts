@@ -1,5 +1,6 @@
 import type { Look } from "@thc/gen-ui/look"
 import type { TranscriptRow } from "@thc/gen-ui/protocol"
+import type { Run, SpecList } from "@thc/runner/types"
 
 export interface Persona {
   id: string
@@ -74,7 +75,7 @@ export interface ThreadDetail {
 export interface InboxItem {
   id: string
   bucket: "needs_you" | "worth_seeing"
-  kind: "approval" | "clarify" | "other" | "finished" | "failed" | "idea"
+  kind: "approval" | "clarify" | "other" | "finished" | "failed" | "idea" | "run"
   sessionId: string
   platform: string
   personaId: string | null
@@ -153,7 +154,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
 const t = (id: string) => `/threads/${encodeURIComponent(id)}`
 
 export const api = {
-  bootstrap: () => request<{ personas: Persona[]; pushKey: string; hermesReachable: boolean; uploads: boolean; complete: boolean }>("GET", "/bootstrap"),
+  bootstrap: () => request<{ personas: Persona[]; pushKey: string; hermesReachable: boolean; uploads: boolean; complete: boolean; runs: boolean }>("GET", "/bootstrap"),
   persona: (id: string) => request<PersonaEdit>("GET", `/personas/${encodeURIComponent(id)}`),
   createPersona: (edit: PersonaEdit) => request<{ id: string }>("POST", "/personas", edit),
   updatePersona: (id: string, edit: PersonaEdit) => request("PUT", `/personas/${encodeURIComponent(id)}`, edit),
@@ -196,6 +197,11 @@ export const api = {
   jobs: async () => (await request<{ jobs: Job[] }>("GET", "/jobs")).jobs,
   updateJob: (id: string, patch: JobPatch) => request("PATCH", `/jobs/${encodeURIComponent(id)}`, patch),
   jobAction: (id: string, action: "pause" | "resume" | "run") => request("POST", `/jobs/${encodeURIComponent(id)}/${action}`),
+  specs: () => request<SpecList>("GET", "/specs"),
+  specRun: async () => (await request<{ run: Run | null }>("GET", "/specs/run")).run,
+  startSpec: (body: { repo: string; slug: string; sha: string; maxCost: number }) => request("POST", "/specs/start", body),
+  stopSpec: (id: string) => request("POST", "/specs/stop", { id }),
+  commentSpec: (body: { id: string; issueId: string; text: string }) => request("POST", "/specs/comment", body),
   memory: (target: MemoryTarget) => request<MemoryDoc>("GET", `/memory/${target}`),
   saveMemory: (target: MemoryTarget, entries: string[], version: string) => request<MemoryDoc>("PUT", `/memory/${target}`, { entries, version }),
   subscribe: (sub: PushSubscriptionJSON) => request("POST", "/push/subscribe", sub),

@@ -33,7 +33,7 @@ export function InboxPage() {
 
   // A discussed idea and its finished thread are one piece of work, so the thread's entry carries the idea.
   const ideas = new Map(items?.filter(i => i.idea && i.sessionId).map(i => [i.sessionId, i.title]))
-  const reported = new Set(items?.filter(i => !i.idea).map(i => i.sessionId))
+  const reported = new Set(items?.filter(i => !i.idea && i.sessionId).map(i => i.sessionId))
   const groups: [string, InboxItem[]][] = [
     ["Needs you", items?.filter(i => i.bucket === "needs_you" && !i.resolvedAt) ?? []],
     ["Worth seeing", items?.filter(i => i.bucket === "worth_seeing" && !i.resolvedAt) ?? []],

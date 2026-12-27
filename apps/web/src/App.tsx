@@ -13,6 +13,7 @@ import { InboxPage } from "./pages/InboxPage"
 import { JobsPage } from "./pages/JobsPage"
 import { LiveDemoPage } from "./pages/LiveDemoPage"
 import { MemoryPage } from "./pages/MemoryPage"
+import { RunsPage } from "./pages/RunsPage"
 import { SettingsPage } from "./pages/SettingsPage"
 import { ThreadPage } from "./pages/ThreadPage"
 
@@ -69,6 +70,7 @@ function Main() {
           <Route path="agents/:id" element={<KeyedAgent />} />
           <Route path="inbox" element={<InboxPage />} />
           <Route path="jobs" element={<JobsPage />} />
+          <Route path="runs" element={<RunsPage />} />
           <Route path="memory" element={<MemoryPage />} />
           <Route path="settings" element={<SettingsPage theme={theme} onTheme={setTheme} />} />
           <Route path="demo" element={<DemoPage theme={theme} onTheme={setTheme} />} />

@@ -1,0 +1,9 @@
+{
+  "defaultCost": 50,
+  "maxCost": 100,
+  "repos": {
+    "timharding31/harding-home": {
+      "setup": "pnpm install --frozen-lockfile && { [ -e apps/studio/.env ] || sed s/54329/54330/ apps/studio/.env.example > apps/studio/.env; }"
+    }
+  }
+}
