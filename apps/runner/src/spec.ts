@@ -3,6 +3,8 @@ import type { Issue } from "./types.ts"
 /** The parts of a spec.json that the runner reads. loop.sh owns the format. */
 export interface SpecFile {
   title?: string
+  /** The specs that must merge before this one starts. */
+  after?: string[]
   issues?: {
     id: string
     title: string
@@ -13,6 +15,14 @@ export interface SpecFile {
   }[]
   ledger?: { id: string; outcome: string }[]
 }
+
+/** The last steps of a build. archive.mjs has the same list. */
+export const WRAP_UP = new Set(["correctness-review", "quality-review", "prune-tests", "deslop", "react-doctor", "ship-pr", "ship-mr"])
+
+export const openIssues = (spec: SpecFile | null | undefined) => spec?.issues?.filter(i => i.status !== "done") ?? []
+
+/** Whether main's copy of a spec shows that its work has merged. The last issue opens the pull request, so main can lack its result. */
+export const isLanded = (spec: SpecFile) => Boolean(spec.issues?.some(i => i.status === "done")) && openIssues(spec).every(i => WRAP_UP.has(i.id))
 
 export function readIssues(spec: SpecFile): Issue[] {
   const issues = spec.issues ?? []

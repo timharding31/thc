@@ -829,18 +829,20 @@ describe("spec runs", () => {
   const spec = { repo: "me/app", slug: "demo", title: "Demo", sha: "abc", updatedAt: 1, done: 0, total: 2 }
   const ended = { id: "7", kind: "run", issues: [], repo: "me/app", slug: "demo", title: "Demo", endedAt: 2, outcome: "stuck", reason: "Tests failed", prUrl: null }
   let run: object | null
+  let waitsFor: string[] | undefined
   let old: boolean
   let calls: { url?: string; body: unknown }[]
   let refuse: string | null
   beforeEach(async () => {
     run = null
+    waitsFor = undefined
     old = false
     calls = []
     refuse = null
     const fake = createServer(async (req, res) => {
       if (req.method === "POST") calls.push({ url: req.url, body: JSON.parse(await text(req)) })
       if (old && req.url === "/runs") return void res.writeHead(404).end(JSON.stringify({ error: "Not found" }))
-      const body = refuse ? { error: refuse } : req.url === "/run" ? { run } : req.url === "/runs" ? { runs: run ? [run] : [] } : req.url === "/specs" ? { specs: [spec], defaultCost: 50, maxCost: 100 } : { ok: true }
+      const body = refuse ? { error: refuse } : req.url === "/run" ? { run } : req.url === "/runs" ? { runs: run ? [run] : [] } : req.url === "/specs" ? { specs: [{ ...spec, waitsFor }], defaultCost: 50, maxCost: 100 } : { ok: true }
       res.writeHead(refuse ? 409 : 200).end(JSON.stringify(body))
     }).listen(path.join(dir, "runner.sock"))
     onTestFinished(() => void fake.close())
@@ -873,7 +875,18 @@ describe("spec runs", () => {
     const body = { ...start, note: "" }
     expect((await call("POST", "/api/specs/issues", body)).status).toBe(202)
     expect(calls).toEqual([{ url: "/issues", body }])
-    expect(await (await call("GET", "/api/specs")).json()).toMatchObject({ specs: [spec], unplanned: [] })
+    expect(await (await call("GET", "/api/specs")).json()).toMatchObject({ specs: [{ ...spec, waitsFor: [] }], unplanned: [], merged: [] })
+  })
+  it("lets the user archive merged specs", async () => {
+    const body = { repo: "me/app", slugs: ["demo"] }
+    expect((await call("POST", "/api/specs/archive", body)).status).toBe(200)
+    expect(calls).toEqual([{ url: "/archive", body }])
+    expect((await call("POST", "/api/specs/archive", { ...body, slugs: [] })).status).toBe(400)
+  })
+  it("does not let Hermes suggest a spec that waits for another one", async () => {
+    waitsFor = ["Plan openings"]
+    expect(await tool("suggest_run", { repo: "me/app", spec: "demo", why: "It is next" })).toContain("Plan openings")
+    expect(await inbox()).toEqual([])
   })
   it("lets Hermes suggest a run, which stays a suggestion until the user starts it", async () => {
     expect(await tool("spec_runs", {})).toContain("demo")

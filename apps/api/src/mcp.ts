@@ -63,10 +63,10 @@ function createServer(inbox: Inbox, runner: RunnerClient | null): McpServer {
   const say = (text: string, isError = false) => ({ isError, content: [{ type: "text" as const, text }] })
   server.registerTool(
     "spec_runs",
-    { description: "See the coding runs that are in progress or ended last, and the specs that are ready to run.", inputSchema: {} },
+    { description: "See the coding runs that are in progress or ended last, and the specs that have open issues. A spec with titles in waitsFor cannot start until those specs have merged.", inputSchema: {} },
     async () => {
       const [runs, { specs }] = await Promise.all([runner.runs(), runner.specs()])
-      return say(JSON.stringify({ runs, ready: specs.map(({ repo, slug, title, done, total }) => ({ repo, spec: slug, title, done, total })) }))
+      return say(JSON.stringify({ runs, ready: specs.map(({ repo, slug, title, done, total, waitsFor }) => ({ repo, spec: slug, title, done, total, waitsFor })) }))
     },
   )
   server.registerTool(
@@ -76,6 +76,7 @@ function createServer(inbox: Inbox, runner: RunnerClient | null): McpServer {
       const { repo, spec, why } = suggestInput.parse(args)
       const found = (await runner.specs()).specs.find(s => s.repo === repo && s.slug === spec)
       if (!found) return say("No such spec is ready to run. Call spec_runs for the list.", true)
+      if (found.waitsFor.length) return say(`This spec waits until these have merged: ${found.waitsFor.join(", ")}`, true)
       return say(inbox.suggestRun(found, why) ? "Added to the inbox." : "Already in the inbox.")
     },
   )

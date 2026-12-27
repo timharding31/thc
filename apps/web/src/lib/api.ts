@@ -201,6 +201,7 @@ export const api = {
   specRuns: async () => (await request<{ runs: Run[] }>("GET", "/specs/runs")).runs,
   startSpec: (body: { repo: string; slug: string; sha: string; maxCost: number }) => request("POST", "/specs/start", body),
   writeIssues: (body: { repo: string; slug: string; sha: string; maxCost: number; note: string }) => request("POST", "/specs/issues", body),
+  archiveSpecs: (body: { repo: string; slugs: string[] }) => request("POST", "/specs/archive", body),
   stopSpec: (id: string) => request("POST", "/specs/stop", { id }),
   commentSpec: (body: { id: string; issueId: string; text: string }) => request("POST", "/specs/comment", body),
   memory: (target: MemoryTarget) => request<MemoryDoc>("GET", `/memory/${target}`),

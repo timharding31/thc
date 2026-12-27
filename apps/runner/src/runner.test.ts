@@ -34,10 +34,10 @@ ${body}`,
 const issue = (id: string, over = {}) => ({ id, title: `Issue ${id}`, status: "ready", blocked_by: [], body: `issues/${id}.md`, ...over })
 
 /** Pushes a branch that holds a spec of the same name, and returns its commit. */
-function pushSpec(slug: string, issues: object[]): string {
+function pushSpec(slug: string, issues: object[], over = {}): string {
   sh(work, "checkout", "-q", "-B", slug, "main")
   mkdirSync(path.join(work, "specs", slug, "issues"), { recursive: true })
-  writeFileSync(path.join(work, "specs", slug, "spec.json"), JSON.stringify({ title: `Spec ${slug}`, issues }))
+  writeFileSync(path.join(work, "specs", slug, "spec.json"), JSON.stringify({ title: `Spec ${slug}`, issues, ...over }))
   for (const id of ["a", "b"]) writeFileSync(path.join(work, "specs", slug, "issues", `${id}.md`), `# ${id}\n\n## Comments\n`)
   sh(work, "add", ".")
   sh(work, "commit", "-qm", slug)
@@ -54,7 +54,7 @@ beforeEach(() => {
   work = path.join(dir, "work")
   const bin = path.join(dir, "bin")
   mkdirSync(bin)
-  script(path.join(bin, "gh"), "echo https://github.com/me/app/pull/7")
+  script(path.join(bin, "gh"), `printf '%s\\n' "$@" >> "${dir}/gh.args"; case "$*" in *headRefName*) echo '[]';; *) echo https://github.com/me/app/pull/7;; esac`)
   script(path.join(bin, "claude"), `printf '%s\\n' "$@" >> "${dir}/claude.args"`)
   vi.stubEnv("PATH", `${bin}:${process.env.PATH}`)
   for (const role of ["AUTHOR", "COMMITTER"]) {
@@ -70,7 +70,7 @@ beforeEach(() => {
   sh(work, "commit", "-qm", "first")
   sh(work, "push", "-q", "origin", "main")
   config = {
-    home: path.join(dir, "home"), loop: path.join(dir, "loop.sh"), claude: `${process.execPath} --disable-warning=ExperimentalWarning ${CLAUDE_TS}`,
+    home: path.join(dir, "home"), loop: path.join(dir, "loop.sh"), archive: path.join(dir, "archive.mjs"), claude: `${process.execPath} --disable-warning=ExperimentalWarning ${CLAUDE_TS}`,
     defaultCost: 50, maxCost: 100, repos: { [REPO]: { setup: "true" } }, remote: () => path.join(dir, "origin.git"),
   }
   runner = createRunner(config)
@@ -93,6 +93,69 @@ it("lists a branch fresh from main, but not one whose spec main has archived", a
   sh(work, "commit", "-qm", "archive")
   sh(work, "push", "-q", "origin", "demo:main")
   expect((await runner.specs()).specs).toEqual([])
+})
+
+/** Merges a branch into main. Its spec stays where it is. */
+function merge(slug: string) {
+  sh(work, "checkout", "-q", "main")
+  sh(work, "merge", "-q", "--no-edit", slug)
+  sh(work, "push", "-q", "origin", "main")
+}
+
+it("holds a spec back until every spec before it has merged", async () => {
+  pushSpec("first", [issue("a", { status: "done" }), issue("b")])
+  const second = pushSpec("second", [issue("a")], { after: ["first"] })
+  const third = pushSpec("third", [], { after: ["second"] })
+  const { specs, unplanned } = await runner.specs()
+  expect(Object.fromEntries([...specs, ...unplanned].map(s => [s.slug, s.waitsFor]))).toEqual({ first: [], second: ["Spec first"], third: ["Spec second", "Spec first"] })
+  await expect(runner.start(REPO, "second", second, 20)).rejects.toThrow("Spec first")
+  await expect(runner.writeIssues(REPO, "third", third, 20, "")).rejects.toThrow("Spec second")
+
+  pushSpec("first", [issue("a", { status: "done" }), issue("ship-pr")])
+  merge("first")
+  expect((await runner.specs()).specs).toMatchObject([{ slug: "second", waitsFor: [] }])
+})
+
+it("does not hang on specs that wait for each other", async () => {
+  pushSpec("one", [issue("a")], { after: ["two"] })
+  pushSpec("two", [issue("a")], { after: ["one"] })
+  expect((await runner.specs()).specs.map(s => s.waitsFor.length)).toEqual([1, 1])
+})
+
+it("treats a spec that merged with only wrap-up issues open as merged, and archives it in a pull request", async () => {
+  const sha = pushSpec("demo", [issue("a", { status: "done" }), issue("ship-pr", { status: "claimed" })])
+  loop("exit 1")
+  await runner.start(REPO, "demo", sha, 20)
+  await ended()
+  expect((await runner.specs()).specs).toMatchObject([{ slug: "demo" }])
+  expect(current()).toMatchObject({ slug: "demo", outcome: "stuck" })
+
+  sh(work, "fetch", "-q")
+  merge("origin/demo")
+  expect(await runner.specs()).toMatchObject({ specs: [], unplanned: [], merged: [{ repo: REPO, prUrl: null, specs: [{ slug: "demo", open: ["Issue ship-pr"] }] }] })
+  expect(current()).toBeNull()
+  await expect(runner.start(REPO, "demo", sh(work, "rev-parse", "origin/demo"), 20)).rejects.toThrow("already merged")
+
+  writeFileSync(config.archive, `import { execFileSync } from "node:child_process"
+import { mkdirSync } from "node:fs"
+const [, ...slugs] = process.argv.slice(2)
+mkdirSync("specs/archive", { recursive: true })
+for (const slug of slugs) execFileSync("git", ["mv", "specs/" + slug, "specs/archive/" + slug])
+console.log(JSON.stringify({ otherReferences: ["docs/x.md:1:specs/demo"] }))`)
+  await expect(runner.archive(REPO, ["demo", "other"])).rejects.toMatchObject({ status: 409 })
+  expect(await runner.archive(REPO, ["demo"])).toBe("https://github.com/me/app/pull/7")
+  const branch = sh(path.join(dir, "origin.git"), "branch", "--list", "archive-specs-*", "--format=%(refname:short)")
+  expect(sh(path.join(dir, "origin.git"), "ls-tree", "--name-only", `${branch}:specs`)).toBe("archive")
+  expect(sh(path.join(dir, "origin.git"), "ls-tree", "--name-only", "main:specs")).toBe("demo")
+  expect(readFileSync(path.join(dir, "gh.args"), "utf8")).toMatch(/- demo \(marks as done: Issue ship-pr\)[^]*docs\/x\.md/)
+})
+
+it("opens no second pull request while one that archives specs is open", async () => {
+  pushSpec("demo", [issue("a", { status: "done" })])
+  merge("demo")
+  script(path.join(dir, "bin/gh"), `echo '[{"url":"https://github.com/me/app/pull/8","headRefName":"archive-specs-1"}]'`)
+  expect((await runner.specs()).merged).toMatchObject([{ prUrl: "https://github.com/me/app/pull/8" }])
+  await expect(runner.archive(REPO, ["demo"])).rejects.toThrow("already open")
 })
 
 it("runs a spec to the end, then pushes the state that loop.sh left uncommitted", async () => {

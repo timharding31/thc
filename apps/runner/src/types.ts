@@ -44,12 +44,24 @@ export interface SpecRef {
   updatedAt: number
   done: number
   total: number
+  /** Titles of the unmerged specs that must merge before this one starts. */
+  waitsFor: string[]
+}
+
+/** A spec whose work is on main. */
+export interface MergedSpec {
+  slug: string
+  title: string
+  /** Titles of the wrap-up issues that were never marked done. */
+  open: string[]
 }
 
 export interface SpecList {
   specs: SpecRef[]
   /** Specs without issues, on main or on a branch of their own name. */
   unplanned: SpecRef[]
+  /** Specs to archive. `prUrl` is the open pull request that archives some of them. */
+  merged: { repo: string; prUrl: string | null; specs: MergedSpec[] }[]
   defaultCost: number
   /** The suggested cap for writing issues. */
   issuesCost: number
