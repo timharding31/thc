@@ -36,7 +36,7 @@ export function createPersonas(db: Db, seed: Persona[]) {
     remove(id: string) {
       const index = indexOf(id)
       if (all.length === 1) throw new HermesError(409, "Keep at least one agent")
-      db.prepare("DELETE FROM personas WHERE id = ?").run(id)
+      for (const [table, key] of [["personas", "id"], ["openings", "persona_id"]]) db.prepare(`DELETE FROM ${table} WHERE ${key} = ?`).run(id)
       all.splice(index, 1)
     },
   }

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Button, Pressable } from "@thc/ui"
-import { FileText, Plus, Search, Shirt } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { FileText, Plus, Search } from "lucide-react"
+import { useEffect, useRef, useState, type PointerEvent } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 import { Avatar, ErrorNote, SectionTitle } from "../components/Bits"
 import { Cat, type Mood } from "../components/cat/Cat"
@@ -31,6 +31,10 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
   const persona = usePersona(personaId)
   const start = useStartThread()
   const box = useRef<HTMLTextAreaElement>(null)
+  const agents = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (persona?.id) agents.current?.querySelector("[aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }, [persona?.id])
   const [starting, setStarting] = useState(false)
   const [params, setParams] = useSearchParams()
   const share = params.get("share")
@@ -79,14 +83,9 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
           <ErrorNote error={boot.error ?? (boot.data && !boot.data.hermesReachable ? "Hermes is not responding" : null)} />
           <NeedsYou needs={needs} cards={cards} leaving={leaving} onGone={remove} />
           <section>
-            <div className="flex items-start justify-between">
-              <SectionTitle>Agents</SectionTitle>
-              <div className="-mt-1.5 flex gap-1">
-                {persona && <Button size="icon" variant="ghost" aria-label={`Edit ${persona.name}`} onClick={() => void navigate(`/agents/${persona.id}`)}><Shirt className="size-4" /></Button>}
-                <Button size="icon" variant="ghost" aria-label="New agent" onClick={() => void navigate("/agents/new")}><Plus className="size-4" /></Button>
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-2.5 pt-7">
+            <SectionTitle>Agents</SectionTitle>
+            {/* Three and a half tiles fit, so it shows that there are more. The top padding is room for the cats' hats. */}
+            <div ref={agents} style={{ gridAutoColumns: "calc((100% - 0.875rem) / 3.5)", scrollbarWidth: "none" }} className="-mx-4 -mt-3 -mb-2 grid scroll-px-4 grid-flow-col gap-2.5 overflow-x-auto overscroll-x-contain px-4 pt-10 pb-2 motion-safe:scroll-smooth">
               {boot.data?.personas.map(p => (
                 <AgentCard
                   key={p.id}
@@ -97,8 +96,15 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
                     setPersonaId(p.id)
                     box.current?.focus()
                   }}
+                  onEdit={() => void navigate(`/agents/${p.id}`)}
                 />
               ))}
+              {boot.data && (
+                <Pressable onClick={() => void navigate("/agents/new")} className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong text-center text-sm font-medium text-dim hover:bg-wash hover:text-strong">
+                  <Plus className="size-5" />
+                  New agent
+                </Pressable>
+              )}
             </div>
             {persona && persona.starters.length > 0 && (
               <div className="mt-2.5 flex flex-wrap gap-2">
@@ -140,7 +146,7 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
           onSend={text => send(text, held)}
           held={held}
           onRemoveHeld={file => setShared(shared.filter(f => f !== file))}
-          personaName={persona?.name}
+          personaId={persona?.id}
           placeholder={persona ? `Message ${persona.name}` : "Message"}
         />
       </div>
@@ -148,14 +154,54 @@ export function HomePage({ onSearch }: { onSearch: () => void }) {
   )
 }
 
-export function AgentCard({ persona, mood, on, onClick }: { persona: Persona; mood: keyof typeof MOODS; on: boolean; onClick: () => void }) {
+const HOLD_MS = 500
+const HOLD_SLOP = 10
+
+/**
+ * Opens on a long press, a right click or F2. The timer is for iOS, which sends no contextmenu event for a long press.
+ * A scroll cancels the pointer, which ends the press.
+ */
+function useHold(open: () => void) {
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null)
+  const end = () => {
+    if (press.current) clearTimeout(press.current.timer)
+    press.current = null
+  }
+  useEffect(() => end, [])
+  return {
+    onPointerDown: (e: PointerEvent) => {
+      end()
+      if (e.button === 0) press.current = { timer: window.setTimeout(open, HOLD_MS), x: e.clientX, y: e.clientY }
+    },
+    onPointerMove: (e: PointerEvent) => {
+      if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > HOLD_SLOP) end()
+    },
+    onPointerUp: end,
+    onPointerCancel: end,
+    onPointerLeave: end,
+    onContextMenu: (e: { preventDefault: () => void }) => {
+      e.preventDefault()
+      end()
+      open()
+    },
+    onKeyDown: (e: { key: string }) => {
+      if (e.key === "F2") open()
+    },
+    "aria-keyshortcuts": "F2",
+  }
+}
+
+export function AgentCard({ persona, mood, on, onClick, onEdit }: { persona: Persona; mood: keyof typeof MOODS; on: boolean; onClick: () => void; onEdit: () => void }) {
+  const hold = useHold(onEdit)
   return (
     <Pressable
       {...accent(persona.look.color)}
       data-agent={persona.id}
       aria-pressed={on}
       onClick={onClick}
-      className={`flex min-w-0 flex-col items-center rounded-lg border bg-card pb-3 shadow-card ${on ? "border-brand" : "border-line hover:border-line-strong"}`}
+      {...hold}
+      style={{ ...accent(persona.look.color).style, WebkitTouchCallout: "none" }}
+      className={`flex min-w-0 select-none flex-col items-center rounded-lg border bg-card pb-3 shadow-card ${on ? "border-brand" : "border-line hover:border-line-strong"}`}
     >
       <span data-cat-stage style={{ backgroundColor: persona.look.color }} className="mb-2 flex h-16.5 w-full justify-center rounded-t-lg">
         <Cat look={persona.look} mood={mood} className="-mt-6.5 size-29.5 shrink-0" />

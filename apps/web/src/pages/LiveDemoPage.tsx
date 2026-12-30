@@ -68,7 +68,7 @@ function DemoHome({ frame }: { frame: Frame }) {
           <section>
             <SectionTitle>Agents</SectionTitle>
             <div className="grid grid-cols-3 gap-2.5 pt-7">
-              {DEMO_PERSONAS.map(p => <AgentCard key={p.id} persona={p} mood="idle" on={p === agent} onClick={noop} />)}
+              {DEMO_PERSONAS.map(p => <AgentCard key={p.id} persona={p} mood="idle" on={p === agent} onClick={noop} onEdit={noop} />)}
             </div>
           </section>
           <RecentThreads threads={DEMO_RECENT} onSearch={noop} />

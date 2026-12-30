@@ -8,8 +8,11 @@ export interface ContextMessage {
 
 export interface Completer {
   readonly enabled: boolean
-  complete(input: { text: string; context: ContextMessage[]; personaName?: string }, signal?: AbortSignal): Promise<string>
-  suggest(input: { context: ContextMessage[]; personaName?: string }, signal?: AbortSignal): Promise<string[]>
+  /** `voice` holds things the user typed before. */
+  complete(input: { text: string; context: ContextMessage[]; personaName?: string; voice?: string[] }, signal?: AbortSignal): Promise<string>
+  suggest(input: { context: ContextMessage[]; personaName?: string; voice?: string[] }, signal?: AbortSignal): Promise<string[]>
+  /** First messages that the user may want to open this agent with. */
+  open(input: { name: string; role: string; starters: string[]; openers: { text: string; times: number }[] }): Promise<string[]>
 }
 
 const COMPLETE_PROMPT =
@@ -17,6 +20,12 @@ const COMPLETE_PROMPT =
 
 const SUGGEST_PROMPT =
   "You generate 2 to 3 brief, natural follow-up replies the user might send next in this conversation. Return ONLY a JSON array of 2 to 3 short strings (each 2 to 8 words, conversational, no numbering). Tailor them directly to the assistant's latest reply."
+
+const VOICE_PROMPT =
+  " Write as this user would: match the wording, tone, capitalization and length of their past messages. When they are clearly repeating an earlier request, follow it. Do not bring in details from past messages that do not fit here."
+
+const OPEN_PROMPT =
+  "You write the quick-start buttons for one of the user's AI agents. A tap sends the button's text as the first message of a new conversation. You get the messages the user opened past conversations with, newest first. Predict 3 that they are likely to want next. Return ONLY a JSON array of 3 different strings, each 2 to 9 words, in the user's own wording and tone. Prefer requests that come back. Turn a one-off into the general request behind it, and leave out one-offs that are clearly finished. Each must make sense alone: no attachments, links, placeholders, or invented names and facts. Fill any gap from the agent's default openings."
 
 /** Strips quotes, newlines, and accidental draft repetition from a raw completion. */
 export function cleanCompletion(draft: string, raw: string): string {
@@ -92,12 +101,15 @@ function formatContext(context: ContextMessage[], personaName?: string): string 
   return lines.join("\n")
 }
 
+const formatVoice = (voice: string[] = []) => (voice.length ? `The user's past messages:\n${voice.map(v => `- ${v}`).join("\n")}\n\n` : "")
+
 export function createCompleter(config: CompleteConfig | null): Completer {
   if (!config) {
     return {
       enabled: false,
       complete: async () => "",
       suggest: async () => [],
+      open: async () => [],
     }
   }
 
@@ -138,30 +150,41 @@ export function createCompleter(config: CompleteConfig | null): Completer {
 
   return {
     enabled: true,
-    async complete({ text, context, personaName }, signal) {
+    async complete({ text, context, personaName, voice }, signal) {
       if (text.trim().length < 2) return ""
       const history = formatContext(context.slice(-6), personaName)
       const user = history ? `Conversation:\n${history}\n\nDraft: ${text}` : `Draft: ${text}`
       const raw = await chat(
         [
-          { role: "system", content: COMPLETE_PROMPT },
-          { role: "user", content: user },
+          { role: "system", content: COMPLETE_PROMPT + (voice?.length ? VOICE_PROMPT : "") },
+          { role: "user", content: formatVoice(voice) + user },
         ],
         { maxTokens: 32, temperature: 0.2, stop: ["\n"], timeoutMs: 4000 },
         signal,
       )
       return cleanCompletion(text, raw)
     },
-    async suggest({ context, personaName }, signal) {
+    async suggest({ context, personaName, voice }, signal) {
       if (!context.length || context.at(-1)?.role !== "assistant") return []
       const history = formatContext(context.slice(-6), personaName)
       const raw = await chat(
         [
-          { role: "system", content: SUGGEST_PROMPT },
-          { role: "user", content: history },
+          { role: "system", content: SUGGEST_PROMPT + (voice?.length ? VOICE_PROMPT : "") },
+          { role: "user", content: `${formatVoice(voice)}Conversation:\n${history}` },
         ],
         { maxTokens: 160, temperature: 0.4, timeoutMs: 8000 },
         signal,
+      )
+      return parseSuggestions(raw)
+    },
+    async open({ name, role, starters, openers }) {
+      const past = openers.map(o => `- ${o.text}${o.times > 1 ? ` (${o.times} times)` : ""}`).join("\n")
+      const raw = await chat(
+        [
+          { role: "system", content: OPEN_PROMPT },
+          { role: "user", content: `Agent: ${name}, ${role}\nDefault openings: ${JSON.stringify(starters)}\nPast openings:\n${past}` },
+        ],
+        { maxTokens: 160, temperature: 0.4, timeoutMs: 15_000 },
       )
       return parseSuggestions(raw)
     },

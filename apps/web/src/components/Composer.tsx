@@ -137,7 +137,7 @@ export function Composer({
   disabled = false,
   canSendEmpty = false,
   context = NO_CONTEXT,
-  personaName,
+  personaId,
   held = NO_FILES,
   onRemoveHeld,
   perch,
@@ -154,7 +154,7 @@ export function Composer({
   /** Canvas edits can be sent without a message. */
   canSendEmpty?: boolean
   context?: ContextMessage[]
-  personaName?: string
+  personaId?: string
   /** Files that are not uploaded yet. The parent uploads them when the user sends, and sets `disabled` meanwhile. */
   held?: File[]
   onRemoveHeld?: (file: File) => void
@@ -207,7 +207,7 @@ export function Composer({
     enabled: canComplete && !disabled,
     active: focused && atEnd,
     context,
-    personaName,
+    personaId,
   })
   const ghost = scripted ?? suggested
 

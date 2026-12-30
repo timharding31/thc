@@ -26,8 +26,36 @@ it("makes an agent, dresses its cat, and edits it later", async () => {
   await page.getByRole("button", { name: "Save" }).click()
   await page.getByRole("button", { name: "Caddie Napping" }).waitFor()
   await page.reload()
-  await page.getByRole("button", { name: "Edit Caddie" }).click()
+  const caddie = page.getByRole("button", { name: "Caddie Napping" })
+  // A tap picks the agent and stays on Home.
+  await caddie.click()
+  await page.getByRole("textbox", { name: "Message Caddie" }).waitFor()
+  await caddie.click({ delay: 700 })
   await page.getByRole("tab", { name: "Hats" }).click()
   expect(await page.getByRole("radio", { name: "Hard hat" }).getAttribute("aria-checked")).toBe("true")
+  expect(errors).toEqual([])
+})
+
+it("shows three and a half agents in one row that scrolls, with New agent at the end", async () => {
+  const { page, server, errors } = smoke
+  const { personas } = (await (await server.app.request("/api/bootstrap")).json()) as { personas: { look: object }[] }
+  for (const name of ["Meals", "Code", "Shopping"]) {
+    const body = JSON.stringify({ name, role: "", look: personas[0].look, systemPrompt: "", defaultAssumptions: [], starters: [] })
+    await server.app.request("/api/personas", { method: "POST", headers: { "X-THC": "1", "Content-Type": "application/json" }, body })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/")
+  const tile = (name: string) => page.getByRole("button", { name })
+  await tile("Shopping Napping").waitFor()
+  const boxes = await Promise.all(["Hermes Napping", "Shopping Napping", "New agent"].map(async n => (await tile(n).boundingBox())!))
+  expect(boxes[1].y).toBe(boxes[0].y)
+  expect((390 - boxes[1].x) / boxes[1].width).toBeCloseTo(0.5, 1)
+  expect(boxes[2].x).toBeGreaterThan(390)
+
+  // Picking the half-hidden agent brings all of it into view.
+  await tile("Shopping Napping").click({ position: { x: 10, y: 60 } })
+  await page.waitForFunction(() => document.querySelector("[aria-pressed=true]")!.getBoundingClientRect().right <= innerWidth)
+  await tile("Shopping Napping").click({ button: "right" })
+  await page.waitForURL("**/agents/*")
   expect(errors).toEqual([])
 })

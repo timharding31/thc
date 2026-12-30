@@ -24,6 +24,7 @@ import { createPersonas } from "./personas"
 import type { Push } from "./push"
 import { createRunnerClient } from "./runner"
 import { createThreads } from "./threads"
+import { createVoice } from "./voice"
 
 function safeEqual(a: string, b: string): boolean {
   const x = Buffer.from(a)
@@ -54,7 +55,8 @@ export function createApp({
 }) {
   const bus = new EventBus()
   const personas = createPersonas(db, seed)
-  const threads = createThreads(db, hermes, personas.all, config.mediaRoots, bus)
+  const voice = createVoice(db, personas.all, completer, bus)
+  const threads = createThreads(db, hermes, personas.all, config.mediaRoots, bus, voice.refreshSoon)
   const inbox = createInbox(db, hermes, threads, push, bus, settleMs)
   const runner = config.runnerSocket ? createRunnerClient(config.runnerSocket) : null
   const suggestionCache = new Map<string, string[]>()
@@ -116,7 +118,7 @@ export function createApp({
 
   api.get("/bootstrap", async c =>
     c.json({
-      personas: personas.all.map(({ id, name, role, look, defaultAssumptions, starters }) => ({ id, name, role, look, defaultAssumptions, starters })),
+      personas: personas.all.map(p => ({ id: p.id, name: p.name, role: p.role, look: p.look, defaultAssumptions: p.defaultAssumptions, starters: voice.starters(p) })),
       pushKey: push.publicKey,
       hermesReachable: await hermes.healthy(),
       uploads: Boolean(config.uploadDir),
@@ -135,11 +137,13 @@ export function createApp({
   })
   api.put("/personas/:id", async c => {
     personas.update(c.req.param("id"), personaEdit.parse(await c.req.json()))
+    voice.refreshSoon()
     bus.emit({ type: "bootstrap" })
     return c.json({ ok: true })
   })
   api.delete("/personas/:id", c => {
     personas.remove(c.req.param("id"))
+    voice.refreshSoon()
     // Its threads now belong to the first agent.
     for (const type of ["bootstrap", "threads", "inbox"] as const) bus.emit({ type })
     return c.json({ ok: true })
@@ -207,7 +211,7 @@ export function createApp({
     const cacheKey = `${id}:${messages.at(-1)?.id ?? 0}`
     const cached = suggestionCache.get(cacheKey)
     if (cached) return c.json({ suggestions: cached })
-    const suggestions = await completer.suggest({ context }, c.req.raw.signal)
+    const suggestions = await completer.suggest({ context, voice: voice.samples(threads.personaOf(id).id) }, c.req.raw.signal)
     if (suggestions.length) {
       if (suggestionCache.size >= 100) {
         const oldest = suggestionCache.keys().next().value
@@ -223,10 +227,11 @@ export function createApp({
       .strictObject({
         text: z.string().min(1).max(2000),
         context: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(1000) })).max(6).default([]),
-        personaName: z.string().max(60).optional(),
+        personaId: z.string().max(60).optional(),
       })
       .parse(await c.req.json())
-    return c.json({ completion: await completer.complete(body, c.req.raw.signal) })
+    const personaName = personas.all.find(p => p.id === body.personaId)?.name
+    return c.json({ completion: await completer.complete({ text: body.text, context: body.context, personaName, voice: voice.samples(body.personaId, body.text) }, c.req.raw.signal) })
   })
 
   api.get("/runs/:id/events", async c => {
@@ -398,5 +403,5 @@ export function createApp({
     for (const run of (await runner?.runs()) ?? []) await inbox.runEnded(run)
   }
 
-  return { app, machine, inbox, threads, bus, checkRuns }
+  return { app, machine, inbox, threads, voice, bus, checkRuns }
 }
