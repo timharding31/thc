@@ -159,7 +159,7 @@ export const api = {
   createPersona: (edit: PersonaEdit) => request<{ id: string }>("POST", "/personas", edit),
   updatePersona: (id: string, edit: PersonaEdit) => request("PUT", `/personas/${encodeURIComponent(id)}`, edit),
   deletePersona: (id: string) => request("DELETE", `/personas/${encodeURIComponent(id)}`),
-  complete: async (body: { text: string; context: ContextMessage[]; personaName?: string }, signal?: AbortSignal) =>
+  complete: async (body: { text: string; context: ContextMessage[]; personaId?: string }, signal?: AbortSignal) =>
     (await request<{ completion: string }>("POST", "/complete", body, signal)).completion,
   suggestions: async (id: string) => (await request<{ suggestions: string[] }>("GET", `${t(id)}/suggestions`)).suggestions,
   models: () => request<Models>("GET", "/models"),

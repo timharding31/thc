@@ -96,11 +96,11 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
 
   async function turnEnded(p: Payload) {
     const platform = String(p.extra.platform ?? "")
-    if (!p.session_id || (platform !== "api_server" && platform !== "cron")) return
+    if (!p.session_id || (platform !== "api_server" && platform !== "cron" && platform !== "signal")) return
     // The hook fires just before Hermes commits the turn.
     if (settleMs > 0) await new Promise(r => setTimeout(r, settleMs))
     const session = await hermes.session(p.session_id)
-    if (session.is_internal_child || (session.source !== "api_server" && session.source !== "cron")) return
+    if (session.is_internal_child || (session.source !== platform)) return
     if (session.end_reason === "cron_suppressed") return
     if (platform === "api_server") {
       await threads.activeRun(session.id)
@@ -108,7 +108,8 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
     }
     const messages = await hermes.messages(session.id)
     if (threads.isRemoved(session.id)) return
-    if (platform === "api_server") threads.indexThread(session.id, messages)
+    if (platform !== "cron") threads.indexThread(session.id, messages)
+    if (platform === "signal") return
     if (p.extra.interrupted === true) return
     const failed = p.extra.failed === true || p.extra.completed === false
     const last = messages.findLast(m => m.role === "assistant" && m.content?.trim())

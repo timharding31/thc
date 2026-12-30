@@ -311,7 +311,7 @@ export function ThreadPage({ id }: { id: string }) {
               disabled={outgoing !== null}
               canSendEmpty={edits.length > 0}
               context={context}
-              personaName={persona?.name}
+              personaId={persona?.id}
               perch={persona && <Cat look={persona.look} mood={mood} className="mt-4 size-24" />}
               placeholder={busy ? "Steer" : `Message ${persona?.name ?? "Hermes"}`}
             />

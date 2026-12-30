@@ -35,13 +35,13 @@ export function useAutocomplete({
   enabled,
   active,
   context,
-  personaName,
+  personaId,
 }: {
   value: string
   enabled: boolean
   active: boolean
   context: ContextMessage[]
-  personaName?: string
+  personaId?: string
 }) {
   const [suggestion, setSuggestion] = useState<GhostSuggestion | null>(null)
   const [dismissed, setDismissed] = useState<string | null>(null)
@@ -58,7 +58,7 @@ export function useAutocomplete({
     const controller = new AbortController()
     const timer = setTimeout(() => {
       void api
-        .complete({ text: value, context, personaName }, controller.signal)
+        .complete({ text: value, context, personaId }, controller.signal)
         .then(completion => {
           if (!controller.signal.aborted && completion) setSuggestion({ base: value, ghost: completion })
         })
@@ -70,7 +70,7 @@ export function useAutocomplete({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [value, enabled, active, ghost, dismissed, context, personaName])
+  }, [value, enabled, active, ghost, dismissed, context, personaId])
 
   return { ghost, clear, dismiss }
 }

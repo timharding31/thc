@@ -78,7 +78,7 @@ const continues = (session: HermesSession, parent: HermesSession) =>
 
 export type Threads = ReturnType<typeof createThreads>
 
-export function createThreads(db: Db, hermes: Hermes, personas: Persona[], mediaRoots: string[], bus: EventBus) {
+export function createThreads(db: Db, hermes: Hermes, personas: Persona[], mediaRoots: string[], bus: EventBus, onIndexed = () => {}) {
   const copies = createCopies(db)
   const removed = new Set<string>()
   const getThread = db.prepare("SELECT * FROM threads WHERE session_id = ?")
@@ -140,6 +140,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
     if (removed.has(sessionId)) return
     try {
       copies.write(sessionId, messages)
+      onIndexed()
     } catch (err) {
       // They are only copies. A full disk must not stop a thread from opening or a push from going out.
       console.error(`Could not index thread ${sessionId}`, err)
@@ -210,13 +211,13 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
   }
 
   /**
-   * Indexes the listed threads that have no search entry, and drops the copies of sessions deleted in Hermes.
+   * Indexes the listed and archived threads that have no search entry, and drops the copies of sessions deleted in Hermes.
    * It sends one request at a time. It never rejects, because the next start tries again.
    */
   async function backfill() {
     let threads: ThreadSummary[]
     try {
-      threads = await list()
+      threads = [...(await list()), ...(await archived())]
     } catch (err) {
       console.error("Search backfill could not list the threads", err)
       return
@@ -263,6 +264,7 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
 
   return {
     summarize,
+    personaOf: (id: string) => personaById(rowFor(id)?.persona_id),
     /** True when the user deleted the thread in THC, so nothing may store its text again. */
     isRemoved: (id: string) => removed.has(id),
     activeRun,
@@ -327,6 +329,9 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       await hermes.deleteSession(id).catch((err: unknown) => {
         if (!isGone(err)) throw err
       })
+      // They may repeat what the thread said. The next refresh learns new ones.
+      db.prepare("DELETE FROM openings WHERE persona_id = ?").run(personaById(rowFor(id)?.persona_id).id)
+      onIndexed()
       for (const part of parts) {
         removed.add(part)
         copies.forget(part)
