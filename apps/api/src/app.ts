@@ -230,8 +230,8 @@ export function createApp({
         personaId: z.string().max(60).optional(),
       })
       .parse(await c.req.json())
-    const personaName = personas.all.find(p => p.id === body.personaId)?.name
-    return c.json({ completion: await completer.complete({ text: body.text, context: body.context, personaName, voice: voice.samples(body.personaId, body.text) }, c.req.raw.signal) })
+    const persona = personas.all.find(p => p.id === body.personaId)
+    return c.json({ completion: await completer.complete({ text: body.text, context: body.context, persona, voice: voice.samples(body.personaId, body.text) }, c.req.raw.signal) })
   })
 
   api.get("/runs/:id/events", async c => {
