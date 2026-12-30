@@ -8,7 +8,7 @@ A mobile-first web app for [Hermes Agent](https://github.com/NousResearch/hermes
 - **Agents** each have instructions, a theme color and a cat to dress. Add and edit them from Home. The cat acts out what the agent is doing.
 - **Suggestions** learn from what you type, in this app and over Signal: the first messages on Home, the replies in a thread, and the text ahead of your cursor. They need `THC_COMPLETE_URL`, and send samples of your past messages to that model.
 - **Canvas** pins one editable table, document or Mermaid diagram beside the thread. Edits go back to the agent as diffs.
-- **Inbox** collects approvals and questions from every session, plus long runs, scheduled jobs and ideas. Approvals and questions from this app can be answered in place.
+- **Inbox** collects approvals and questions from every session, plus long runs, scheduled jobs, ideas and feedback. Approvals and questions from this app can be answered in place.
 - **Jobs** lists Hermes' scheduled jobs. They can be run, paused and edited; Hermes creates them from a chat.
 - **Runs** starts and follows unattended coding runs of a spec, with their progress, failures, estimated cost and pull request. Hermes can read them and suggest one, but only you can start one.
 - **Memory** edits Hermes' `USER.md` and `MEMORY.md`, and refuses to overwrite a change Hermes made meanwhile.
@@ -99,6 +99,16 @@ sudo -iu spec-runner gh auth login
 sudo -iu spec-runner gh auth setup-git
 sudo -iu spec-runner claude     # then /login
 ```
+
+## Feedback from another person's app
+
+If you run a second THC for someone else, they can send feedback to your inbox, from a button in their Settings or through their agent's `send_feedback` tool. Each piece sends you a notification.
+
+Make a directory for the socket and mount it into both THC containers and nowhere else. It can be read-only in theirs. Set `THC_FEEDBACK_SOCKET` in yours and `THC_FEEDBACK_TO` in theirs, both to the socket's path, and restart their Hermes so that it loads the tool.
+
+- **Their app can only add feedback.** The socket answers one route. Never share the `THC_SOCKET` directory instead, because whoever can reach that socket can forge your identity.
+- **Feedback is untrusted text.** Their agent reads email and web pages. Your inbox shows plain text, says when an agent sent it, and takes 20 pieces a day. **Discuss** quotes it in a draft that you send yourself.
+- **The app does not check that they approved an agent's text.** The tool's description tells the agent to ask first.
 
 ## Connect Hermes
 

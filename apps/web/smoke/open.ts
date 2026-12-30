@@ -92,12 +92,12 @@ async function listen(server: ServerType): Promise<string> {
 }
 
 /** Starts the built app against a made-up Hermes and opens an empty Chrome page. Everything closes when the test ends. */
-export async function openSmoke({ uploadDir = "", mediaRoots = uploadDir ? [uploadDir] : [], runnerSocket = "" }: { uploadDir?: string; mediaRoots?: string[]; runnerSocket?: string } = {}) {
+export async function openSmoke({ uploadDir = "", mediaRoots = uploadDir ? [uploadDir] : [], runnerSocket = "", feedbackTo = "" }: { uploadDir?: string; mediaRoots?: string[]; runnerSocket?: string; feedbackTo?: string } = {}) {
   const hermes: HermesData = { sessions: new Map(), messages: new Map(), runs: new Map(), answers: [], refuseAnswers: false, inputs: [] }
   const hermesUrl = await listen(serve({ fetch: hermesRoutes(hermes).fetch, port: 0, hostname: "127.0.0.1" }))
   const config: Config = {
     port: 0, host: "127.0.0.1", hermesUrl, hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [], devNoAuth: true,
-    dbPath: ":memory:", memoryDir: "", mediaRoots, uploadDir, webDist: fileURLToPath(new URL("./dist", import.meta.url)), runnerSocket, socket: "",
+    dbPath: ":memory:", memoryDir: "", mediaRoots, uploadDir, webDist: fileURLToPath(new URL("./dist", import.meta.url)), runnerSocket, socket: "", feedbackTo, feedbackSocket: "",
     pushContact: "https://example.com", complete: null,
   }
   const db = openDb(config.dbPath)

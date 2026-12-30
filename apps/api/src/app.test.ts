@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { text } from "node:stream/consumers"
+import { createAdaptorServer } from "@hono/node-server"
 import { COMPONENT_NAMES } from "@thc/gen-ui/catalog"
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { createApp } from "./app"
@@ -14,6 +15,7 @@ import { cleanCompletion, createCompleter, isGrounded, lastLine, parseSuggestion
 import { loadPersonas, type Config } from "./config"
 import { openDb, type Db } from "./db"
 import { createHermes, HermesError, type Hermes, type HermesRun, type HermesSession } from "./hermes"
+import { MAX_DAILY_FEEDBACK } from "./inbox"
 import { buildInstructions } from "./instructions"
 import { createPersonas } from "./personas"
 import type { Notification } from "./push"
@@ -107,7 +109,7 @@ beforeEach(() => {
   config = {
     port: 0, host: "", hermesUrl: "", hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [ME], devNoAuth: false,
     dbPath: ":memory:", memoryDir: path.join(dir, "memories"), mediaRoots: [path.join(dir, "media")], uploadDir: path.join(dir, "media"), webDist: dir, pushContact: "https://example.com",
-    runnerSocket: path.join(dir, "runner.sock"), socket: "",
+    runnerSocket: path.join(dir, "runner.sock"), socket: "", feedbackTo: "", feedbackSocket: "",
     complete: null,
   }
   const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async (n: Notification) => (sent.push(n), 1) }
@@ -936,6 +938,70 @@ describe("spec runs", () => {
   })
 })
 
+describe("feedback", () => {
+  /** A second person's THC, which sends to `server`. */
+  let theirs: ReturnType<typeof createApp>
+  beforeEach(async () => {
+    const socket = path.join(dir, "feedback.sock")
+    const listener = createAdaptorServer({ fetch: server.feedback.fetch }).listen(socket)
+    onTestFinished(() => void listener.close())
+    await once(listener, "listening")
+    const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async () => 0 }
+    theirs = createApp({ config: { ...config, runnerSocket: "", feedbackTo: socket }, db: openDb(":memory:"), hermes, personas: loadPersonas(), push, settleMs: 0 })
+  })
+  const press = (text: string) =>
+    theirs.app.request("/api/feedback", { method: "POST", headers: { "Tailscale-User-Login": ME, "X-THC": "1" }, body: JSON.stringify({ text }) })
+  const mcp = async (to: ReturnType<typeof createApp>, method: string, params: object) => {
+    const res = await to.app.request("/mcp", {
+      method: "POST",
+      headers: { Authorization: "Bearer tok", "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    })
+    return JSON.stringify(await res.json())
+  }
+
+  it("goes from the button and the agent to the other inbox, with a notification each", async () => {
+    expect((await press("Bigger text")).status).toBe(200)
+    expect(await mcp(theirs, "tools/call", { name: "send_feedback", arguments: { text: "I cannot open PDFs" } })).toContain("Sent")
+    const items = await inbox()
+    expect(items).toHaveLength(2)
+    expect(items).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "feedback", summary: "Bigger text" }), expect.objectContaining({ kind: "feedback", summary: "I cannot open PDFs" })]))
+    expect(sent.map(n => n.itemId).sort()).toEqual(items.map(i => i.id).sort())
+    // The reader can tell what an agent wrote.
+    expect(new Set(sent.map(n => n.title)).size).toBe(2)
+  })
+  it("stays in the inbox when the thread that discusses it is deleted", async () => {
+    await press("Bigger text")
+    const [{ id }] = await inbox()
+    const { thread } = (await (await call("POST", `/api/inbox/${encodeURIComponent(id)}/discuss`, { personaId: "code" })).json()) as { thread: { id: string } }
+    expect(await inbox()).toMatchObject([{ sessionId: thread.id, resolvedAt: expect.any(Number) }])
+    await call("DELETE", `/api/threads/${thread.id}`)
+    expect(await inbox()).toMatchObject([{ id, sessionId: "" }])
+  })
+  it("refuses empty or long text, and more than a day's worth", async () => {
+    expect((await press(" ")).status).toBe(400)
+    expect((await press("x".repeat(10_000))).status).toBe(400)
+    for (let i = 0; i < MAX_DAILY_FEEDBACK; i++) expect((await press(`${i}`)).status).toBe(200)
+    expect((await press("one more")).status).toBe(429)
+    expect(await mcp(theirs, "tools/call", { name: "send_feedback", arguments: { text: "one more" } })).toContain('"isError":true')
+    expect(await inbox()).toHaveLength(MAX_DAILY_FEEDBACK)
+  })
+  it("gives the other app no other route, even with a forged identity", async () => {
+    const forged = { headers: { "Tailscale-User-Login": ME, "X-THC": "1" } }
+    for (const url of ["/api/threads", "/api/inbox", "/feedback/../api/inbox", "/mcp", "/healthz"]) expect((await server.feedback.request(url, forged)).status).toBe(404)
+  })
+  it("is off without a place to send it", async () => {
+    expect((await call("POST", "/api/feedback", { text: "x" })).status).toBe(404)
+    expect(await mcp(server, "tools/list", {})).not.toContain("send_feedback")
+    expect(await mcp(theirs, "tools/list", {})).toContain("send_feedback")
+  })
+  it("says so when the other app is down", async () => {
+    const alone = createApp({ config: { ...config, feedbackTo: path.join(dir, "gone.sock") }, db: openDb(":memory:"), hermes, personas: loadPersonas(), push: { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async () => 0 }, settleMs: 0 })
+    const res = await alone.app.request("/api/feedback", { method: "POST", headers: { "Tailscale-User-Login": ME, "X-THC": "1" }, body: JSON.stringify({ text: "x" }) })
+    expect(res.status).toBe(502)
+  })
+})
+
 describe("complete and suggestions", () => {
   it("cleans raw completions and parses suggestion arrays", () => {
     expect(cleanCompletion("Can you check", " the logs?\nsecond line")).toBe(" the logs?")
@@ -1017,7 +1083,7 @@ describe("complete and suggestions", () => {
     const config: Config = {
       port: 0, host: "", hermesUrl: "", hermesKey: "k", webhookSecret: "hook", mcpToken: "tok", allowedLogins: [ME], devNoAuth: false,
       dbPath: ":memory:", memoryDir: path.join(dir, "memories"), mediaRoots: [path.join(dir, "media")], uploadDir: path.join(dir, "media"), webDist: dir, pushContact: "https://example.com",
-    runnerSocket: path.join(dir, "runner.sock"), socket: "",
+    runnerSocket: path.join(dir, "runner.sock"), socket: "", feedbackTo: "", feedbackSocket: "",
       complete: { url: baseUrl, key: "secret", model: "fast-model" },
     }
     const push = { publicKey: "pk", subscribe() {}, unsubscribe() {}, send: async () => 0 }

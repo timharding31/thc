@@ -335,8 +335,8 @@ export function createThreads(db: Db, hermes: Hermes, personas: Persona[], media
       for (const part of parts) {
         removed.add(part)
         copies.forget(part)
-        // An idea outlives its thread, or Hermes could raise it again.
-        db.prepare("UPDATE inbox SET session_id = '' WHERE session_id = ? AND kind = 'idea'").run(part)
+        // An idea outlives its thread, or Hermes could raise it again. So does feedback, because this inbox has the only copy.
+        db.prepare("UPDATE inbox SET session_id = '' WHERE session_id = ? AND kind IN ('idea', 'feedback')").run(part)
         for (const table of ["threads", "runs", "inbox"]) db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(part)
       }
       bus.emit({ type: "threads" })

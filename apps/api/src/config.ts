@@ -40,6 +40,10 @@ export interface Config {
    * so nothing else that can reach the port can forge the identity header. Empty leaves everything on the port.
    */
   socket: string
+  /** The feedback socket of the maintainer's THC. Empty hides the feedback button and tool. */
+  feedbackTo: string
+  /** A Unix socket where another person's THC can add feedback to this inbox, and do nothing else. Empty takes none. */
+  feedbackSocket: string
   pushContact: string
   /** Optional fast OpenAI-compatible model for inline autocomplete and reply suggestions. */
   complete: CompleteConfig | null
@@ -67,6 +71,8 @@ export function loadConfig(): Config {
     webDist: env.THC_WEB_DIST || new URL("../../web/dist", import.meta.url).pathname,
     runnerSocket: env.THC_RUNNER_SOCKET || "",
     socket: env.THC_SOCKET || "",
+    feedbackTo: env.THC_FEEDBACK_TO || "",
+    feedbackSocket: env.THC_FEEDBACK_SOCKET || "",
     pushContact: env.THC_PUSH_CONTACT || "https://github.com/timharding31/thc",
     complete: completeUrl && completeModel ? { url: completeUrl, key: (env.THC_COMPLETE_KEY ?? "").trim(), model: completeModel } : null,
   }
