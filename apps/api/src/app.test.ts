@@ -10,7 +10,7 @@ import { text } from "node:stream/consumers"
 import { COMPONENT_NAMES } from "@thc/gen-ui/catalog"
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { createApp } from "./app"
-import { cleanCompletion, createCompleter, parseSuggestions, type Completer } from "./complete"
+import { cleanCompletion, createCompleter, isGrounded, lastLine, parseSuggestions, type Completer } from "./complete"
 import { loadPersonas, type Config } from "./config"
 import { openDb, type Db } from "./db"
 import { createHermes, HermesError, type Hermes, type HermesRun, type HermesSession } from "./hermes"
@@ -945,6 +945,14 @@ describe("complete and suggestions", () => {
     expect(cleanCompletion("Can you ch", "check the logs?")).toBe("eck the logs?")
     expect(cleanCompletion("Not on", " only that")).toBe(" only that")
     expect(cleanCompletion("Hello", "   ")).toBe("")
+    // The repeated line shows where the space goes. Without it, a bare word could go either way.
+    expect(cleanCompletion("Review my", "Review my open pull requests")).toBe(" open pull requests")
+    expect(cleanCompletion("Redep", "Redeploy it")).toBe("loy it")
+    expect(cleanCompletion("Review my", "open pull requests")).toBe("")
+    expect(cleanCompletion("Review my ", "open pull requests")).toBe("open pull requests")
+    expect(cleanCompletion("Two things.\nReview my ", "Review my open pull requests")).toBe("open pull requests")
+    const long = `${"Some earlier words that go on ".repeat(5)}and review my`
+    expect(cleanCompletion(long, `${lastLine(long)} open pull requests`)).toBe(" open pull requests")
 
     expect(parseSuggestions('```json\n["Show the diff", "Run tests", "Show the diff", "Open a PR", "Fourth"]\n```')).toEqual([
       "Show the diff",
@@ -953,6 +961,16 @@ describe("complete and suggestions", () => {
     ])
     expect(parseSuggestions('[["Run tests", "Open a PR"]]')).toEqual(["Run tests", "Open a PR"])
     expect(parseSuggestions("not json")).toEqual([])
+  })
+
+  it("accepts only completions whose words come from one source", () => {
+    const sources = ["Plan dinners for this week", "Add more body wash to my cart"]
+    expect(isGrounded("Plan din", "ner for the week", sources)).toBe(true)
+    expect(isGrounded("Add", " more body wash", sources)).toBe(true)
+    expect(isGrounded("Add", " more dinners", sources)).toBe(false)
+    expect(isGrounded("I need a new", " pair of sneakers", sources)).toBe(false)
+    // The word that the draft began counts too.
+    expect(isGrounded("Plan a wed", "ding", sources)).toBe(false)
   })
 
   it("stays off when unconfigured", async () => {
@@ -1006,7 +1024,7 @@ describe("complete and suggestions", () => {
     server = createApp({ config, db: openDb(":memory:"), hermes, personas: loadPersonas(), push, completer: createCompleter(config.complete), settleMs: 0 })
 
     expect(((await (await call("GET", "/api/bootstrap")).json()) as { complete: boolean }).complete).toBe(true)
-    expect(await (await call("POST", "/api/complete", { text: "Can you check", context: [{ role: "assistant", text: "Server restarted." }], personaId: "code" })).json()).toEqual({
+    expect(await (await call("POST", "/api/complete", { text: "Can you check", context: [{ role: "assistant", text: "The logs show a restart." }], personaId: "code" })).json()).toEqual({
       completion: " the logs?",
     })
     expect(sent).toContain("Repos, specs and PRs")
@@ -1020,6 +1038,10 @@ describe("complete and suggestions", () => {
     hermes.messages = async () => [{ id: 2, role: "user", content: "Waiting", tool_calls: null, tool_call_id: null, tool_name: null, timestamp: 6 }]
     expect(await (await call("GET", "/api/threads/s1/suggestions")).json()).toEqual({ suggestions: [] })
     expect(calls).toBe(2)
+
+    // The same answer is not shown when nothing the user said or read has its words.
+    expect(await (await call("POST", "/api/complete", { text: "Can you check" })).json()).toEqual({ completion: "" })
+    expect(calls).toBe(3)
 
     upstream.close()
   })

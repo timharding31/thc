@@ -9,14 +9,14 @@ export interface ContextMessage {
 export interface Completer {
   readonly enabled: boolean
   /** `voice` holds things the user typed to this agent before. */
-  complete(input: { text: string; context: ContextMessage[]; persona?: { name: string; role: string }; voice?: string[] }, signal?: AbortSignal): Promise<string>
+  complete(input: { text: string; context: ContextMessage[]; persona?: { name: string; role: string; starters: string[] }; voice?: string[] }, signal?: AbortSignal): Promise<string>
   suggest(input: { context: ContextMessage[]; personaName?: string; voice?: string[] }, signal?: AbortSignal): Promise<string[]>
   /** First messages that the user may want to open this agent with. */
   open(input: { name: string; role: string; starters: string[]; openers: { text: string; times: number }[] }): Promise<string[]>
 }
 
 const COMPLETE_PROMPT =
-  "You are an inline autocomplete engine for the box where the user writes to one of their AI agents. Continue the user's partial draft only when the rest is clear from the conversation, from a past message that begins the same way, or from the words of the draft itself. Never invent a task, name, topic or detail that the user did not write: finish the common phrase and stop there. Output ONLY the exact suffix to append to the draft: never repeat the draft, never wrap in quotes, never explain. Keep it brief (2 to 10 words). If there is no clear continuation, output nothing: no suggestion is better than a wrong one."
+  "You are an inline autocomplete engine for the box where the user writes to one of their AI agents. Continue the user's partial draft only when the rest is clear from the conversation, from a past message that begins the same way, or from the words of the draft itself. Never invent a task, name, topic or detail that the user did not write: finish the common phrase and stop there. You get the draft, then its last line again. Output ONLY that last line, copied exactly and then continued by 1 to 10 words: never wrap in quotes, never explain. If there is no clear continuation, output nothing: no suggestion is better than a wrong one."
 
 const SUGGEST_PROMPT =
   "You generate 2 to 3 brief, natural follow-up replies the user might send next in this conversation. Return ONLY a JSON array of 2 to 3 short strings (each 2 to 8 words, conversational, no numbering). Tailor them directly to the assistant's latest reply."
@@ -27,7 +27,30 @@ const VOICE_PROMPT =
 export const OPEN_PROMPT =
   "You write the quick-start buttons for one of the user's AI agents. A tap sends the button's text as the first message of a new conversation. You get the messages the user opened past conversations with, newest first. Offer 3 that they are likely to send again. Return ONLY a JSON array of 3 different strings, each 2 to 9 words, in the user's own wording and tone. Prefer requests that come back, whether in the same words or in others. Leave out a request made once about one particular subject, such as a question that has been answered, unless a general form of it, without that subject, is something they would ask again. Fill the places that are left with the agent's default openings, word for word, or with general requests that fit its role if it has none. Each must make sense alone: no attachments, links, placeholders, or invented names and facts."
 
-/** Strips quotes, newlines, and accidental draft repetition from a raw completion. */
+const LINE_CHARS = 80
+
+/** The end of the draft that the model repeats, so that its answer shows whether a space comes next. */
+export function lastLine(draft: string): string {
+  const line = draft.trimEnd().split("\n").at(-1) ?? ""
+  return line.length > LINE_CHARS ? line.slice(-LINE_CHARS).replace(/^\S*\s+/, "") : line
+}
+
+const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+
+/**
+ * True when one source has every longer word that the completion adds or finishes. A small model invents tasks and
+ * things even when told not to, so its word alone is not enough. "dinner" and "dinners" count as the same word.
+ */
+export function isGrounded(draft: string, completion: string, sources: string[]): boolean {
+  const started = /^[\p{L}\p{N}]/u.test(completion) ? (/[\p{L}\p{N}]+$/u.exec(draft)?.[0] ?? "") : ""
+  const added = words(started + completion).filter(w => w.length > 3)
+  return sources.some(source => {
+    const known = words(source).filter(w => w.length > 3)
+    return added.every(w => known.some(k => k.startsWith(w) || w.startsWith(k)))
+  })
+}
+
+/** Strips quotes, newlines, and the repeated draft from a raw completion. */
 export function cleanCompletion(draft: string, raw: string): string {
   let out = raw.split(/\r?\n/)[0] ?? ""
   if ((out.startsWith('"') && out.endsWith('"')) || (out.startsWith("'") && out.endsWith("'"))) {
@@ -35,9 +58,9 @@ export function cleanCompletion(draft: string, raw: string): string {
   }
   if (!out.trim()) return ""
 
-  // If the model echoed the whole draft, keep only the suffix.
-  if (draft.length > 0 && out.toLowerCase().startsWith(draft.toLowerCase())) {
-    out = out.slice(draft.length)
+  const line = lastLine(draft)
+  if (line && out.trimStart().toLowerCase().startsWith(line.toLowerCase())) {
+    out = out.trimStart().slice(line.length)
   } else {
     // If the model echoed the last partial/full word at the end of the draft, strip that overlap.
     const lastWord = /\S+$/.exec(draft)?.[0]
@@ -46,6 +69,9 @@ export function cleanCompletion(draft: string, raw: string): string {
       const after = trimmed.slice(lastWord.length)
       // With no space before it, the word can only be an echo, even a partial one ("ch" + "check").
       if (trimmed === out || !after || /^[\s.,!?;:)'"-]/.test(after)) out = after
+    } else if (/^[\p{L}\p{N}]/u.test(out) && /\S$/.test(draft)) {
+      // Without the repeated line, nothing says whether this finishes the last word or starts a new one.
+      return ""
     }
   }
 
@@ -154,16 +180,17 @@ export function createCompleter(config: CompleteConfig | null): Completer {
       if (text.trim().length < 2) return ""
       const history = formatContext(context.slice(-6), persona?.name)
       const agent = persona ? `Agent: ${persona.name}, ${persona.role}\n\n` : ""
-      const user = history ? `Conversation:\n${history}\n\nDraft: ${text}` : `Draft: ${text}`
+      const user = `${history ? `Conversation:\n${history}\n\n` : ""}Draft: ${text}\n\nLast line: ${lastLine(text)}`
       const raw = await chat(
         [
           { role: "system", content: COMPLETE_PROMPT + (voice?.length ? VOICE_PROMPT : "") },
           { role: "user", content: agent + formatVoice(voice) + user },
         ],
-        { maxTokens: 32, temperature: 0.2, stop: ["\n"], timeoutMs: 4000 },
+        { maxTokens: 64, temperature: 0.2, stop: ["\n"], timeoutMs: 4000 },
         signal,
       )
-      return cleanCompletion(text, raw)
+      const completion = cleanCompletion(text, raw)
+      return isGrounded(text, completion, [...(voice ?? []), ...(persona?.starters ?? []), history]) ? completion : ""
     },
     async suggest({ context, personaName, voice }, signal) {
       if (!context.length || context.at(-1)?.role !== "assistant") return []
