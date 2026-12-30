@@ -290,7 +290,7 @@ export function ThreadPage({ id }: { id: string }) {
               </ul>
             )}
             {pills.length > 0 && (
-              <div role="group" aria-label="Suggested replies" className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
+              <div role="group" aria-label="Suggested replies" style={{ scrollbarWidth: "none" }} className="-mx-1 mb-2 flex gap-1.5 overflow-x-auto p-1 sm:flex-wrap">
                 {pills.map(s => (
                   <Pressable
                     key={s}
