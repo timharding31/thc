@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { decodeMessage, type TranscriptRow } from "@thc/gen-ui/protocol"
-import type { Completer } from "./complete"
+import { OPEN_PROMPT, type Completer } from "./complete"
 import type { Persona } from "./config"
 import type { Db } from "./db"
 import type { EventBus } from "./events"
@@ -56,8 +56,8 @@ export function createVoice(db: Db, personas: Persona[], completer: Completer, b
         continue
       }
       const input = { name: persona.name, role: persona.role, starters: persona.starters, openers: [...counts].slice(0, SAMPLES).map(([text, times]) => ({ text, times })) }
-      // A hash, so that no copy of the user's messages outlives a deleted thread.
-      const source = createHash("sha256").update(JSON.stringify(input)).digest("hex")
+      // A hash, so that no copy of the user's messages outlives a deleted thread. A new prompt learns again.
+      const source = createHash("sha256").update(OPEN_PROMPT + JSON.stringify(input)).digest("hex")
       if (learned.get(persona.id)?.source === source) continue
       const starters = await completer.open(input)
       if (!starters.length || !personas.some(p => p.id === persona.id)) continue
@@ -83,11 +83,11 @@ export function createVoice(db: Db, personas: Persona[], completer: Completer, b
       const row = learned.get(persona.id) as { starters: string } | undefined
       return completer.enabled && row ? (JSON.parse(row.starters) as string[]) : persona.starters
     },
-    /** Things the user typed, newest first. Those that begin like `draft` come first, then those said to this agent. */
+    /** Things the user typed to this agent, newest first. Those that begin like `draft` come first. */
     samples(personaId?: string, draft = ""): string[] {
       const start = clip(draft.trim()).toLowerCase()
-      const rank = (r: Said) => (start && r.text.toLowerCase().startsWith(start) ? 0 : agentOf(r) === personaId ? 1 : 2)
-      return [...new Set(rows().map(r => ({ text: clip(r.text), rank: rank(r) })).sort((a, b) => a.rank - b.rank).map(r => r.text))].slice(0, SAMPLES)
+      const rank = (r: Said) => (start && r.text.toLowerCase().startsWith(start) ? 0 : 1)
+      return [...new Set(rows().filter(r => agentOf(r) === personaId).map(r => ({ text: clip(r.text), rank: rank(r) })).sort((a, b) => a.rank - b.rank).map(r => r.text))].slice(0, SAMPLES)
     },
   }
 }

@@ -8,15 +8,15 @@ export interface ContextMessage {
 
 export interface Completer {
   readonly enabled: boolean
-  /** `voice` holds things the user typed before. */
-  complete(input: { text: string; context: ContextMessage[]; personaName?: string; voice?: string[] }, signal?: AbortSignal): Promise<string>
+  /** `voice` holds things the user typed to this agent before. */
+  complete(input: { text: string; context: ContextMessage[]; persona?: { name: string; role: string }; voice?: string[] }, signal?: AbortSignal): Promise<string>
   suggest(input: { context: ContextMessage[]; personaName?: string; voice?: string[] }, signal?: AbortSignal): Promise<string[]>
   /** First messages that the user may want to open this agent with. */
   open(input: { name: string; role: string; starters: string[]; openers: { text: string; times: number }[] }): Promise<string[]>
 }
 
 const COMPLETE_PROMPT =
-  "You are an inline autocomplete engine for a chat composer. Predict a short, natural continuation of the user's partial draft based on the conversation context. Output ONLY the exact suffix to append to the draft: never repeat the draft, never wrap in quotes, never explain. Keep it brief (2 to 10 words). If there is no clear continuation, output nothing."
+  "You are an inline autocomplete engine for the box where the user writes to one of their AI agents. Continue the user's partial draft only when the rest is clear from the conversation, from a past message that begins the same way, or from the words of the draft itself. Never invent a task, name, topic or detail that the user did not write: finish the common phrase and stop there. Output ONLY the exact suffix to append to the draft: never repeat the draft, never wrap in quotes, never explain. Keep it brief (2 to 10 words). If there is no clear continuation, output nothing: no suggestion is better than a wrong one."
 
 const SUGGEST_PROMPT =
   "You generate 2 to 3 brief, natural follow-up replies the user might send next in this conversation. Return ONLY a JSON array of 2 to 3 short strings (each 2 to 8 words, conversational, no numbering). Tailor them directly to the assistant's latest reply."
@@ -24,8 +24,8 @@ const SUGGEST_PROMPT =
 const VOICE_PROMPT =
   " Write as this user would: match the wording, tone, capitalization and length of their past messages. When they are clearly repeating an earlier request, follow it. Do not bring in details from past messages that do not fit here."
 
-const OPEN_PROMPT =
-  "You write the quick-start buttons for one of the user's AI agents. A tap sends the button's text as the first message of a new conversation. You get the messages the user opened past conversations with, newest first. Predict 3 that they are likely to want next. Return ONLY a JSON array of 3 different strings, each 2 to 9 words, in the user's own wording and tone. Prefer requests that come back. Turn a one-off into the general request behind it, and leave out one-offs that are clearly finished. Each must make sense alone: no attachments, links, placeholders, or invented names and facts. Fill any gap from the agent's default openings."
+export const OPEN_PROMPT =
+  "You write the quick-start buttons for one of the user's AI agents. A tap sends the button's text as the first message of a new conversation. You get the messages the user opened past conversations with, newest first. Offer 3 that they are likely to send again. Return ONLY a JSON array of 3 different strings, each 2 to 9 words, in the user's own wording and tone. Prefer requests that come back, whether in the same words or in others. Leave out a request made once about one particular subject, such as a question that has been answered, unless a general form of it, without that subject, is something they would ask again. Fill the places that are left with the agent's default openings, word for word, or with general requests that fit its role if it has none. Each must make sense alone: no attachments, links, placeholders, or invented names and facts."
 
 /** Strips quotes, newlines, and accidental draft repetition from a raw completion. */
 export function cleanCompletion(draft: string, raw: string): string {
@@ -150,14 +150,15 @@ export function createCompleter(config: CompleteConfig | null): Completer {
 
   return {
     enabled: true,
-    async complete({ text, context, personaName, voice }, signal) {
+    async complete({ text, context, persona, voice }, signal) {
       if (text.trim().length < 2) return ""
-      const history = formatContext(context.slice(-6), personaName)
+      const history = formatContext(context.slice(-6), persona?.name)
+      const agent = persona ? `Agent: ${persona.name}, ${persona.role}\n\n` : ""
       const user = history ? `Conversation:\n${history}\n\nDraft: ${text}` : `Draft: ${text}`
       const raw = await chat(
         [
           { role: "system", content: COMPLETE_PROMPT + (voice?.length ? VOICE_PROMPT : "") },
-          { role: "user", content: formatVoice(voice) + user },
+          { role: "user", content: agent + formatVoice(voice) + user },
         ],
         { maxTokens: 32, temperature: 0.2, stop: ["\n"], timeoutMs: 4000 },
         signal,
@@ -178,7 +179,7 @@ export function createCompleter(config: CompleteConfig | null): Completer {
       return parseSuggestions(raw)
     },
     async open({ name, role, starters, openers }) {
-      const past = openers.map(o => `- ${o.text}${o.times > 1 ? ` (${o.times} times)` : ""}`).join("\n")
+      const past = openers.map(o => `- ${o.text} (${o.times > 1 ? `${o.times} times` : "once"})`).join("\n")
       const raw = await chat(
         [
           { role: "system", content: OPEN_PROMPT },

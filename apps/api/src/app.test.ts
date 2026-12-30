@@ -983,10 +983,12 @@ describe("complete and suggestions", () => {
 
   it("calls the configured model for completions and caches thread suggestions per latest message", async () => {
     let calls = 0
+    let sent = ""
     const upstream = createServer(async (req, res) => {
       calls++
       const body = JSON.parse(await text(req)) as { messages: { content: string }[] }
       const prompt = body.messages[0]?.content ?? ""
+      sent = body.messages[1]?.content ?? ""
       const content = prompt.includes("JSON array") ? '["Run the tests", "Open a PR"]' : " the logs?"
       res.setHeader("Content-Type", "application/json")
       res.end(JSON.stringify({ choices: [{ message: { content } }] }))
@@ -1004,9 +1006,10 @@ describe("complete and suggestions", () => {
     server = createApp({ config, db: openDb(":memory:"), hermes, personas: loadPersonas(), push, completer: createCompleter(config.complete), settleMs: 0 })
 
     expect(((await (await call("GET", "/api/bootstrap")).json()) as { complete: boolean }).complete).toBe(true)
-    expect(await (await call("POST", "/api/complete", { text: "Can you check", context: [{ role: "assistant", text: "Server restarted." }] })).json()).toEqual({
+    expect(await (await call("POST", "/api/complete", { text: "Can you check", context: [{ role: "assistant", text: "Server restarted." }], personaId: "code" })).json()).toEqual({
       completion: " the logs?",
     })
+    expect(sent).toContain("Repos, specs and PRs")
 
     // Suggestions call upstream once and cache for the same latest message id.
     expect(await (await call("GET", "/api/threads/s1/suggestions")).json()).toEqual({ suggestions: ["Run the tests", "Open a PR"] })
@@ -1109,15 +1112,15 @@ describe("learning from the user", () => {
     await server.voice.refreshNow()
     expect(asked).toEqual([])
   })
-  it("offers past messages that begin like the draft first, then the agent's own", async () => {
-    await thread("code", said(1, "Redeploy THC"))
-    const id = await thread("meals", said(2, "plan dinners"))
-    await thread("code", said(3, "review my PRs"))
-    expect(await samples("meals")).toEqual(["plan dinners", "review my PRs", "Redeploy THC"])
-    expect(await samples("meals", "redep")).toEqual(["Redeploy THC", "plan dinners", "review my PRs"])
+  it("offers only what the user said to this agent, and what begins like the draft first", async () => {
+    await thread("code", said(1, "Plan the release"))
+    const id = await thread("meals", said(2, "plan dinners"), said(3, "add rice"))
+    expect(await samples("meals")).toEqual(["add rice", "plan dinners"])
+    expect(await samples("meals", "Plan")).toEqual(["plan dinners", "add rice"])
+    expect(await samples("shopping", "Plan")).toEqual([])
     transcripts[id].push(said(4, "Done", "assistant"))
     await call("GET", `/api/threads/${id}/suggestions`)
-    expect(voices.at(-1)?.[0]).toBe("plan dinners")
+    expect(voices.at(-1)).toEqual(["add rice", "plan dinners"])
   })
   it("learns from Signal without a notification", async () => {
     sessions.set("sig", session("sig", { source: "signal" }))
@@ -1139,6 +1142,7 @@ describe("learning from the user", () => {
     transcripts.live = [said(1, "hello there")]
     transcripts.shelved = [said(2, "plan dinners")]
     await server.threads.backfill()
-    expect(await samples("hermes")).toEqual(["hello there", "plan dinners"])
+    expect(await samples("hermes")).toEqual(["hello there"])
+    expect(await samples("meals")).toEqual(["plan dinners"])
   })
 })
