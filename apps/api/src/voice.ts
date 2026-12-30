@@ -12,14 +12,14 @@ const REFRESH_MS = 2000
 
 /**
  * What the user typed in a transcript row, or "" when someone else wrote it. Hermes saves cron deliveries and
- * other notes as user messages, a card tap sends a summary that the app wrote, and an idea quotes public posts.
+ * other notes as user messages, a card tap sends a summary that the app wrote, and a discussed idea or piece of feedback quotes other people.
  */
 export function ownWords(row: TranscriptRow): string {
   if (row.role !== "user") return ""
   const { actions, text } = decodeMessage(row.content ?? "")
   if (actions.some(a => "action" in a)) return ""
   const typed = text.split("\n").filter(line => !/^(MEDIA:|@image:)/.test(line)).join("\n").trim()
-  return /^\[|^Let's discuss this idea for .*public posts/.test(typed) ? "" : typed
+  return /^\[|^Let's discuss this (idea for .*public posts|feedback on THC\. Another person)/.test(typed) ? "" : typed
 }
 
 interface Said {
