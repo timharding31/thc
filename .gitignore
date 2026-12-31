@@ -11,3 +11,5 @@ dist
 .DS_Store
 test-results
 /specs/*
+!/specs/genui-v2/
+/specs/genui-v2/attempts/

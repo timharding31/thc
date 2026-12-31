@@ -1,0 +1,296 @@
+{
+  "schema_version": 1,
+  "slug": "genui-v2",
+  "title": "Gen-UI v2: on-demand block guide, rich display blocks, and layout recipes",
+  "after": [],
+  "summary": "Expand THC's gen-ui catalog with an on-demand block_guide MCP tool, six new display blocks (Callout, Tabs, Chart, OptionCard, Timeline, Checklist), detail drilldown sheets, composer-prefill action chips, full-screen/export controls, and validated layout recipes. Keeps per-turn prompt size bounded while upgrading mobile card UX.",
+  "invariants": [
+    "packages/gen-ui/src/catalog.ts is the single source of truth for component props, schemas, menu descriptions, and valid examples; apps/api/src/mcp.ts and packages/gen-ui/src/react.tsx both derive from it.",
+    "Existing card specs (Stack, Section, MetricCard, KeyValueList, DataTable, ConfirmCard, ChoiceCard, AssumptionStrip) remain 100% backward-compatible with parseSpec and foldTranscript.",
+    "Checklist ticks live in localStorage keyed by thc.checklist.<cardId>.<elementKey> and never emit [[thc {...}]] transcript lines; ActionChips prefill the composer without auto-sending.",
+    "Every new component renders using @thc/ui semantic CSS variables (--bg, --card, --fg, --brand, --success, --warning, --danger, --purple, --need, --line) with no hardcoded hex colors and no dangerouslySetInnerHTML.",
+    "Interactive card examples (ConfirmCard, ChoiceCard, AssumptionStrip, FORM_EXAMPLE) remain inline in apps/api/src/instructions.ts; display-block schemas load on demand via block_guide and automatically on render_ui validation failure."
+  ],
+  "out_of_scope": [
+    "Pinned refreshable boards or read-only tool replay (separate effort)",
+    "New server-side data-fetching tools (market prices, weather, photo search)",
+    "3D explainers, video players, slide decks, or interactive formula calculators",
+    "Changes to Hermes Agent itself — THC stays compatible with stock Hermes"
+  ],
+  "verification": [
+    "pnpm check"
+  ],
+  "issues": [
+    {
+      "id": "block-guide-plumbing",
+      "title": "Add two-tier catalog menu and on-demand block_guide MCP tool",
+      "status": "ready",
+      "blocked_by": [],
+      "body": "issues/block-guide-plumbing.md",
+      "model": "opus",
+      "files": [
+        "packages/gen-ui/src/catalog.ts",
+        "packages/gen-ui/src/protocol.ts",
+        "packages/gen-ui/src/gen-ui.test.ts",
+        "apps/api/src/mcp.ts",
+        "apps/api/src/instructions.ts",
+        "apps/api/src/instructions.test.ts",
+        "apps/api/src/app.test.ts"
+      ],
+      "criteria": [
+        "packages/gen-ui/src/catalog.ts exports CATALOG_MENU (one line per component), catalogMenuPrompt(), and blockGuide(types) returning full field docs and valid examples for requested component names plus an error list for unknown names",
+        "packages/gen-ui/src/protocol.ts exports BLOCK_GUIDE_TOOL = 'mcp__thc__block_guide'",
+        "apps/api/src/mcp.ts registers a block_guide tool taking { types: string[] } that returns formatted specs from blockGuide(types) and marks isError when all requested types are unknown",
+        "apps/api/src/instructions.ts lists the compact menu, keeps ConfirmCard, ChoiceCard, AssumptionStrip, and FORM_EXAMPLE inline, and tells Hermes to call mcp__thc__block_guide before using display blocks",
+        "Unit tests in packages/gen-ui/src/gen-ui.test.ts, apps/api/src/instructions.test.ts, and apps/api/src/app.test.ts cover blockGuide, the MCP block_guide tool, and the updated prompt"
+      ],
+      "verification": [
+        "pnpm --filter @thc/gen-ui test",
+        "pnpm --filter @thc/api test"
+      ]
+    },
+    {
+      "id": "callout-and-tabs",
+      "title": "Add Callout banner and Tabs layout container blocks",
+      "status": "ready",
+      "blocked_by": [
+        "block-guide-plumbing"
+      ],
+      "body": "issues/callout-and-tabs.md",
+      "files": [
+        "packages/gen-ui/src/catalog.ts",
+        "packages/gen-ui/src/react.tsx",
+        "packages/gen-ui/src/gen-ui.test.ts",
+        "apps/web/src/lib/demoFixtures.ts",
+        "apps/web/src/lib/demoFixtures.test.ts"
+      ],
+      "criteria": [
+        "Callout schema accepts { title?: string, body: string, tone?: 'neutral' | 'good' | 'warn' | 'bad' } and renders with semantic @thc/ui tone tokens",
+        "Tabs is a layout component accepting { tabs: Array<{ id, label, child }> } (2..8 tabs) whose referenced child keys must match element children and pass parseSpec cycle and single-use validation",
+        "Tabs renders an accessible tablist (role='tablist', role='tab', aria-selected, role='tabpanel') and switches visible panel on click or arrow keys",
+        "Both Callout and Tabs have valid CATALOG_EXAMPLES and CATALOG_MENU entries, appear in DEMO_DISPLAY_SPEC, and are covered by parseSpec tests in packages/gen-ui/src/gen-ui.test.ts"
+      ],
+      "verification": [
+        "pnpm --filter @thc/gen-ui test",
+        "pnpm --filter @thc/web test"
+      ]
+    },
+    {
+      "id": "info-sheet-and-action-chips",
+      "title": "Add info detail drilldown sheet and composer-prefill ActionChips block",
+      "status": "ready",
+      "blocked_by": [
+        "block-guide-plumbing"
+      ],
+      "body": "issues/info-sheet-and-action-chips.md",
+      "files": [
+        "packages/gen-ui/src/catalog.ts",
+        "packages/gen-ui/src/react.tsx",
+        "packages/gen-ui/src/gen-ui.test.ts",
+        "apps/web/src/components/Turns.tsx",
+        "apps/web/src/pages/ThreadPage.tsx",
+        "apps/web/src/lib/demoFixtures.ts"
+      ],
+      "criteria": [
+        "packages/gen-ui/src/catalog.ts exports a shared infoDetailSchema ({ title?: string, body?: string, items?: Pair[] }), adds optional info to MetricCard, and adds optional rowInfo (Record<string, InfoDetail> keyed by row index) to DataTable without breaking existing scalar rows",
+        "Tapping the info trigger button on a MetricCard or DataTable row opens a @thc/ui Sheet displaying the info title, body, and key-value items",
+        "ActionChips schema accepts { items: Array<{ label: string, prompt: string }> } (1..6 items) and renders tappable pills that invoke an optional onPrefill(prompt) prop on GenUi",
+        "ThreadPage passes fillSuggestion through TurnContext to GenUi's onPrefill so tapping a chip prefills and focuses the composer without sending a message",
+        "Unit tests cover infoDetailSchema, MetricCard/DataTable info validation, and ActionChips validation"
+      ],
+      "verification": [
+        "pnpm --filter @thc/gen-ui test",
+        "pnpm --filter @thc/web test"
+      ]
+    },
+    {
+      "id": "chart-block",
+      "title": "Add Recharts-backed Chart block (line, bar, donut) with point drilldown",
+      "status": "ready",
+      "blocked_by": [
+        "block-guide-plumbing",
+        "info-sheet-and-action-chips"
+      ],
+      "body": "issues/chart-block.md",
+      "model": "opus",
+      "files": [
+        "packages/gen-ui/package.json",
+        "packages/gen-ui/src/catalog.ts",
+        "packages/gen-ui/src/react.tsx",
+        "packages/gen-ui/src/gen-ui.test.ts",
+        "apps/web/src/lib/demoFixtures.ts"
+      ],
+      "criteria": [
+        "recharts is installed in packages/gen-ui and builds cleanly in pnpm build",
+        "Chart schema accepts { kind: 'line' | 'bar' | 'donut', title?: string, categories: string[], series: Array<{ name: string, data: number[] }>, unit?: string, pointInfo?: Record<string, InfoDetail> } and parseSpec rejects mismatched series data lengths or empty categories",
+        "Chart renders line, bar, and donut variants using Recharts and @thc/ui semantic CSS variables with a responsive container and tooltip",
+        "Clicking or tapping a category/slice that has an entry in pointInfo opens the @thc/ui Sheet with that point's details",
+        "Chart has valid CATALOG_EXAMPLES and CATALOG_MENU entries, appears in DEMO_DISPLAY_SPEC, and has parseSpec validation tests (valid line/bar/donut plus length-mismatch rejection)"
+      ],
+      "verification": [
+        "pnpm --filter @thc/gen-ui test",
+        "pnpm --filter @thc/web build"
+      ]
+    },
+    {
+      "id": "option-card-timeline-checklist",
+      "title": "Add OptionCard, Timeline, and localStorage-backed Checklist blocks",
+      "status": "ready",
+      "blocked_by": [
+        "block-guide-plumbing",
+        "info-sheet-and-action-chips"
+      ],
+      "body": "issues/option-card-timeline-checklist.md",
+      "files": [
+        "packages/gen-ui/src/catalog.ts",
+        "packages/gen-ui/src/react.tsx",
+        "packages/gen-ui/src/gen-ui.test.ts",
+        "apps/web/src/lib/demoFixtures.ts"
+      ],
+      "criteria": [
+        "OptionCard schema accepts { title, value, subtitle?, recommended?, facts: Pair[], info? } and renders as a flexible comparison card with a recommended badge and optional info sheet trigger",
+        "Timeline schema accepts { title?, items: Array<{ label, title, detail?, status?: 'done' | 'active' | 'upcoming', progress?: number, info? }> } and renders ordered stops with status styling, optional progress bar (0..100), and optional info sheet trigger",
+        "Checklist schema accepts { title?, items: Array<{ id, label, checked?, note? }> } and persists user ticks in localStorage under thc.checklist.<cardId>.<elementKey> without calling onAction or emitting [[thc {...}]] lines",
+        "All three blocks have valid CATALOG_EXAMPLES and CATALOG_MENU entries, appear in DEMO_DISPLAY_SPEC, and have parseSpec validation tests in packages/gen-ui/src/gen-ui.test.ts"
+      ],
+      "verification": [
+        "pnpm --filter @thc/gen-ui test",
+        "pnpm --filter @thc/web test"
+      ]
+    },
+    {
+      "id": "fullscreen-and-export",
+      "title": "Add full-screen view and CSV, SVG/PNG, and Markdown export for cards",
+      "status": "ready",
+      "blocked_by": [
+        "chart-block"
+      ],
+      "body": "issues/fullscreen-and-export.md",
+      "files": [
+        "packages/gen-ui/src/export.ts",
+        "packages/gen-ui/src/export.test.ts",
+        "packages/gen-ui/src/react.tsx",
+        "packages/gen-ui/package.json"
+      ],
+      "criteria": [
+        "packages/gen-ui/src/export.ts exports pure helpers tableToCsv(columns, rows) with RFC-4180 quoting and specToMarkdown(spec) covering all display blocks",
+        "DataTable and Chart render a compact header action bar with Full-screen toggle (rendered via PortalRoot overlay with Escape/close button) and export controls (CSV for DataTable, SVG/PNG for Chart)",
+        "GenUi exposes a Copy Markdown action for display cards using specToMarkdown",
+        "packages/gen-ui/src/export.test.ts verifies CSV escaping (commas, quotes, newlines) and Markdown output across MetricCard, KeyValueList, DataTable, Callout, Chart, OptionCard, Timeline, and Checklist"
+      ],
+      "verification": [
+        "pnpm --filter @thc/gen-ui test"
+      ]
+    },
+    {
+      "id": "recipes-and-card-checks",
+      "title": "Add validated layout recipe files and extend card-check coverage",
+      "status": "ready",
+      "blocked_by": [
+        "callout-and-tabs",
+        "chart-block",
+        "option-card-timeline-checklist"
+      ],
+      "body": "issues/recipes-and-card-checks.md",
+      "files": [
+        "packages/gen-ui/recipes/",
+        "packages/gen-ui/src/recipes.test.ts",
+        "apps/api/scripts/card-check.ts",
+        "apps/api/src/card-check.test.ts"
+      ],
+      "criteria": [
+        "packages/gen-ui/recipes/ contains Markdown recipe files for comparison, status-digest, trip-plan, and cost-breakdown, each with a concise layout plan and at least one fenced json render_ui example",
+        "packages/gen-ui/src/recipes.test.ts reads every packages/gen-ui/recipes/*.md file, extracts every fenced json block, and asserts parseSpec(json) returns { ok: true }",
+        "apps/api/scripts/card-check.ts treats BLOCK_GUIDE_TOOL as a non-risky interface tool and includes checks for a chart/data summary and a comparison card",
+        "apps/api/src/card-check.test.ts unit-tests BLOCK_GUIDE_TOOL followed by RENDER_TOOL passing and BLOCK_GUIDE_TOOL alone failing when RENDER_TOOL is expected"
+      ],
+      "verification": [
+        "pnpm --filter @thc/gen-ui test",
+        "pnpm --filter @thc/api test"
+      ]
+    },
+    {
+      "id": "correctness-review",
+      "title": "Find and fix defects across this effort",
+      "status": "ready",
+      "blocked_by": [
+        "block-guide-plumbing",
+        "callout-and-tabs",
+        "info-sheet-and-action-chips",
+        "chart-block",
+        "option-card-timeline-checklist",
+        "fullscreen-and-export",
+        "recipes-and-card-checks"
+      ],
+      "body": "issues/correctness-review.md",
+      "model": "opus",
+      "criteria": [
+        "Every behavior change in the diff fixes a defect or an unmet requirement in this effort's work, and the diff adds or extends a test that covers it or, where no test can reach the defect, a code comment at the fix that states the failure it prevents",
+        "No new features and no restructuring beyond what a fix needs",
+        "An existing test assertion changes only where it asserted the defect being fixed; none is skipped, loosened or deleted"
+      ]
+    },
+    {
+      "id": "quality-review",
+      "title": "Post-run code quality review of this effort",
+      "status": "ready",
+      "blocked_by": [
+        "correctness-review"
+      ],
+      "body": "issues/quality-review.md",
+      "model": "opus",
+      "criteria": [
+        "Every change in the diff is a restructuring with no new features and no behavior change that an existing test asserts, or fixes a defect this effort introduced and adds a test that covers the fix",
+        "No test assertions were weakened, skipped, or deleted"
+      ]
+    },
+    {
+      "id": "prune-tests",
+      "title": "Prune the effort's tests that guard no behavior",
+      "status": "ready",
+      "blocked_by": [
+        "quality-review"
+      ],
+      "body": "issues/prune-tests.md",
+      "model": "sonnet",
+      "criteria": [
+        "The diff touches only test files, plus production code that only a deleted test used",
+        "This issue calls for deleting tests: each one removed copies a test that remains, could not fail on any code change, asserts that removed code stays gone, or asserts how the code works inside",
+        "No test is skipped or loosened: a test is kept, rewritten against the behavior it guards, or deleted"
+      ]
+    },
+    {
+      "id": "deslop",
+      "title": "Deslop the effort's diff",
+      "status": "ready",
+      "blocked_by": [
+        "prune-tests"
+      ],
+      "body": "issues/deslop.md",
+      "model": "sonnet",
+      "criteria": [
+        "Every change rewords or removes a comment, doc line or redundant UI copy, or simplifies code without changing behavior",
+        "No control, column, status or data value is added to or removed from the UI",
+        "No test assertions were weakened, skipped, or deleted"
+      ]
+    },
+    {
+      "id": "ship-pr",
+      "title": "Push the branch and open the PR",
+      "status": "ready",
+      "blocked_by": [
+        "deslop"
+      ],
+      "body": "issues/ship-pr.md",
+      "model": "sonnet",
+      "criteria": [
+        "The branch is pushed at HEAD and has a PR whose body has a `Check after merge` section"
+      ],
+      "verification": [
+        "git fetch -q origin genui-v2 && test \"$(git rev-parse HEAD)\" = \"$(git rev-parse FETCH_HEAD)\"",
+        "gh pr view genui-v2 --json state --jq .state | grep -qxE 'OPEN|MERGED'",
+        "gh pr view genui-v2 --json body --jq .body | grep -q 'Check after merge'"
+      ]
+    }
+  ]
+}
