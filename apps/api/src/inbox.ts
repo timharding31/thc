@@ -1,8 +1,9 @@
-import { createHmac, timingSafeEqual } from "node:crypto"
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
 import type { Run } from "@thc/runner/types"
 import { z } from "zod"
 import { now, type Db } from "./db"
 import type { EventBus } from "./events"
+import type { Feedback } from "./feedback"
 import type { Hermes, HermesSession, Prompt } from "./hermes"
 import type { Idea } from "./mcp"
 import type { Notification, Push } from "./push"
@@ -11,7 +12,7 @@ import type { Threads } from "./threads"
 export interface InboxItem {
   id: string
   bucket: "needs_you" | "worth_seeing"
-  kind: "approval" | "clarify" | "other" | "finished" | "failed" | "idea" | "run"
+  kind: "approval" | "clarify" | "other" | "finished" | "failed" | "idea" | "run" | "feedback"
   sessionId: string
   platform: string
   personaId: string | null
@@ -28,6 +29,7 @@ const MAX_AGE_SECONDS = 600
 const LONG_RUN_SECONDS = 60
 /** Phones shorten long notifications, so a longer command cannot be allowed from one. */
 const MAX_NOTIFICATION_COMMAND = 100
+export const MAX_DAILY_FEEDBACK = 20
 
 export function verifySignature(raw: string, header: string | undefined, secret: string): boolean {
   if (!secret || !header) return false
@@ -146,6 +148,18 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       if (added) bus.emit({ type: "inbox" })
       return added
     },
+    /** False when too much arrived in the last day. An agent can send it, and a prompt-injected one must not flood the inbox. */
+    receiveFeedback({ text, from }: Feedback): boolean {
+      const { count } = db.prepare("SELECT count(*) AS count FROM inbox WHERE kind = 'feedback' AND created_at > ?").get(now() - 86_400) as { count: number }
+      if (count >= MAX_DAILY_FEEDBACK) return false
+      const id = `feedback:${randomUUID()}`
+      const title = from === "agent" ? "Feedback from an agent" : "Feedback"
+      insert.run(id, "worth_seeing", "feedback", "", "feedback", title, text, null, now())
+      bus.emit({ type: "inbox" })
+      // The sender does not wait for the notification.
+      push.send({ title, body: text.slice(0, 200), url: "/inbox", tag: id, itemId: id }).catch(err => console.error("push failed", (err as Error).message))
+      return true
+    },
     /** Asks the user to start a run. False when they have not dealt with an earlier request for the same spec. */
     suggestRun({ repo, slug, title }: { repo: string; slug: string; title: string }, why: string): boolean {
       const added = db
@@ -168,10 +182,10 @@ export function createInbox(db: Db, hermes: Hermes, threads: Threads, push: Push
       bus.emit({ type: "inbox" })
       await push.send({ title, body: summary, url: "/runs", tag: `spec-run:${id}`, itemId })
     },
-    hasIdea: (id: string) => Boolean(db.prepare("SELECT 1 FROM inbox WHERE id = ? AND kind = 'idea'").get(id)),
-    /** Ties an idea to the thread that discusses it, and closes it. */
+    canDiscuss: (id: string) => Boolean(db.prepare("SELECT 1 FROM inbox WHERE id = ? AND kind IN ('idea', 'feedback')").get(id)),
+    /** Ties an idea or feedback to the thread that discusses it, and closes it. */
     discuss(id: string, sessionId: string) {
-      db.prepare("UPDATE inbox SET session_id = ? WHERE id = ? AND kind = 'idea'").run(sessionId, id)
+      db.prepare("UPDATE inbox SET session_id = ? WHERE id = ?").run(sessionId, id)
       resolve(id)
     },
     /** Resolves when everything received so far is processed. */

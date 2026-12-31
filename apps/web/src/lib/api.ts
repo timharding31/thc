@@ -75,7 +75,7 @@ export interface ThreadDetail {
 export interface InboxItem {
   id: string
   bucket: "needs_you" | "worth_seeing"
-  kind: "approval" | "clarify" | "other" | "finished" | "failed" | "idea" | "run"
+  kind: "approval" | "clarify" | "other" | "finished" | "failed" | "idea" | "run" | "feedback"
   sessionId: string
   platform: string
   personaId: string | null
@@ -154,7 +154,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
 const t = (id: string) => `/threads/${encodeURIComponent(id)}`
 
 export const api = {
-  bootstrap: () => request<{ personas: Persona[]; pushKey: string; hermesReachable: boolean; uploads: boolean; complete: boolean; runs: boolean }>("GET", "/bootstrap"),
+  bootstrap: () => request<{ personas: Persona[]; pushKey: string; hermesReachable: boolean; uploads: boolean; complete: boolean; runs: boolean; feedback: boolean }>("GET", "/bootstrap"),
   persona: (id: string) => request<PersonaEdit>("GET", `/personas/${encodeURIComponent(id)}`),
   createPersona: (edit: PersonaEdit) => request<{ id: string }>("POST", "/personas", edit),
   updatePersona: (id: string, edit: PersonaEdit) => request("PUT", `/personas/${encodeURIComponent(id)}`, edit),
@@ -191,9 +191,10 @@ export const api = {
   steer: (runId: string, text: string) => request("POST", `/runs/${runId}/steer`, { text }),
   stop: (runId: string) => request("POST", `/runs/${runId}/stop`),
   inbox: async () => (await request<{ items: InboxItem[] }>("GET", "/inbox")).items,
-  discussIdea: async (id: string, personaId: string) =>
+  discuss: async (id: string, personaId: string) =>
     (await request<{ thread: Thread }>("POST", `/inbox/${encodeURIComponent(id)}/discuss`, { personaId })).thread,
   resolveInbox: (id: string) => request("POST", `/inbox/${encodeURIComponent(id)}/resolve`),
+  sendFeedback: (text: string) => request("POST", "/feedback", { text }),
   jobs: async () => (await request<{ jobs: Job[] }>("GET", "/jobs")).jobs,
   updateJob: (id: string, patch: JobPatch) => request("PATCH", `/jobs/${encodeURIComponent(id)}`, patch),
   jobAction: (id: string, action: "pause" | "resume" | "run") => request("POST", `/jobs/${encodeURIComponent(id)}/${action}`),

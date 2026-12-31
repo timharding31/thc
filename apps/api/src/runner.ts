@@ -1,21 +1,13 @@
-import { request } from "node:http"
-import { text } from "node:stream/consumers"
 import type { Run, SpecList, SpecRef } from "@thc/runner/types"
 import { HermesError, isGone } from "./hermes"
+import { callSocket } from "./socket"
 
 export type RunnerClient = ReturnType<typeof createRunnerClient>
 
 /** Talks to the spec runner on the host (apps/runner) over its Unix socket. */
 export function createRunnerClient(socketPath: string) {
   async function call<T>(method: "GET" | "POST", path: string, body?: object): Promise<T> {
-    const { status, raw } = await new Promise<{ status: number; raw: string }>((resolve, reject) => {
-      const req = request({ socketPath, method, path, timeout: 60_000 }, res => {
-        text(res).then(raw => resolve({ status: res.statusCode ?? 500, raw }), reject)
-      })
-      req.on("timeout", () => req.destroy(new Error("timed out")))
-      req.on("error", reject)
-      req.end(body && JSON.stringify(body))
-    }).catch(err => {
+    const { status, raw } = await callSocket(socketPath, method, path, body).catch(err => {
       console.error("runner call failed", path, (err as Error).message)
       throw new HermesError(502, "The spec runner is not reachable")
     })

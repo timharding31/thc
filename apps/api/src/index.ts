@@ -8,7 +8,7 @@ import { createPush } from "./push"
 
 const config = loadConfig()
 const db = openDb(config.dbPath)
-const { app, machine, threads, checkRuns } = createApp({
+const { app, machine, feedback, threads, checkRuns } = createApp({
   config,
   db,
   hermes: createHermes(config),
@@ -22,10 +22,11 @@ const server = serve({ fetch: (config.socket ? machine : app).fetch, port: confi
 })
 
 const servers = [server]
-if (config.socket) {
+for (const [socket, { fetch }] of [[config.socket, app], [config.feedbackSocket, feedback]] as const) {
+  if (!socket) continue
   // A server that was killed leaves its socket file behind.
-  rmSync(config.socket, { force: true })
-  servers.push(createAdaptorServer({ fetch: app.fetch }).listen(config.socket, () => console.log(`thc listening on ${config.socket}`)))
+  rmSync(socket, { force: true })
+  servers.push(createAdaptorServer({ fetch }).listen(socket, () => console.log(`thc listening on ${socket}`)))
 }
 
 if (config.runnerSocket) setInterval(() => void checkRuns().catch(err => console.error("run check failed", (err as Error).message)), 15_000)

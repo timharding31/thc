@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { CANVAS_EXAMPLES, canvasInput, parseCanvas } from "@thc/gen-ui/canvas"
 import { CATALOG_EXAMPLES, parseSpec, renderUiInput, type ComponentName, type ParseResult } from "@thc/gen-ui/catalog"
 import { z } from "zod"
+import { feedbackText, type SendFeedback } from "./feedback"
 import type { Inbox } from "./inbox"
 import type { RunnerClient } from "./runner"
 
@@ -42,7 +43,7 @@ function reply<T>(result: ParseResult<T>, done: string, examples: (errors: strin
   return { isError: true, content: [{ type: "text" as const, text: lines.join("\n") }] }
 }
 
-function createServer(inbox: Inbox, runner: RunnerClient | null): McpServer {
+function createServer(inbox: Inbox, runner: RunnerClient | null, sendFeedback: SendFeedback | null): McpServer {
   const server = new McpServer({ name: "thc", version: "0.1.0" })
   server.registerTool(
     "render_ui",
@@ -59,8 +60,22 @@ function createServer(inbox: Inbox, runner: RunnerClient | null): McpServer {
     { description: "Put an idea for one of the user's projects in the THC inbox, for the user to discuss or dismiss.", inputSchema: ideaInput.shape },
     args => ({ content: [{ type: "text" as const, text: inbox.raiseIdea(ideaInput.parse(args)) ? "Added to the inbox." : "Already in the inbox." }] }),
   )
-  if (!runner) return server
   const say = (text: string, isError = false) => ({ isError, content: [{ type: "text" as const, text }] })
+  if (sendFeedback) {
+    server.registerTool(
+      "send_feedback",
+      {
+        description:
+          "Send feedback about this app or its agents to the person who maintains them: something that failed, a missing ability or an improvement. Another person reads it, so show the user the exact text and call this only after they approve it. Leave out private details that the user did not choose to include. raise_idea does not reach that person.",
+        inputSchema: { text: feedbackText },
+      },
+      async ({ text }) => {
+        await sendFeedback({ text, from: "agent" })
+        return say("Sent.")
+      },
+    )
+  }
+  if (!runner) return server
   server.registerTool(
     "spec_runs",
     { description: "See the coding runs that are in progress or ended last, and the specs that have open issues. A spec with titles in waitsFor cannot start until those specs have merged.", inputSchema: {} },
@@ -84,8 +99,8 @@ function createServer(inbox: Inbox, runner: RunnerClient | null): McpServer {
 }
 
 /** Cards and canvases are only validated and acknowledged: the transcript keeps the call itself. Ideas go to the inbox. */
-export async function handleMcp(request: Request, inbox: Inbox, runner: RunnerClient | null): Promise<Response> {
-  const server = createServer(inbox, runner)
+export async function handleMcp(request: Request, inbox: Inbox, runner: RunnerClient | null, sendFeedback: SendFeedback | null): Promise<Response> {
+  const server = createServer(inbox, runner, sendFeedback)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(request)

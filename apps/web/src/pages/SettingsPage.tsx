@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Button, Pressable, THEMES, type ThemeId } from "@thc/ui"
+import { Button, Pressable, Sheet, Textarea, THEMES, type ThemeId } from "@thc/ui"
 import { Check, ChevronRight, CirclePlay, FlaskConical } from "lucide-react"
+import { useState } from "react"
 import { Link } from "react-router"
 import { ErrorNote, Page, SectionTitle } from "../components/Bits"
 import { api } from "../lib/api"
@@ -13,6 +14,7 @@ const DEMOS = [
 ]
 
 export function SettingsPage({ theme, onTheme }: { theme: ThemeId; onTheme: (theme: ThemeId) => void }) {
+  const feedback = useBootstrap().data?.feedback
   return (
     <Page title="Settings">
       <div className="grid gap-7">
@@ -39,6 +41,7 @@ export function SettingsPage({ theme, onTheme }: { theme: ThemeId; onTheme: (the
           </div>
         </section>
         <Notifications />
+        {feedback && <Feedback />}
         <section>
           <SectionTitle>Developer</SectionTitle>
           <div className="grid gap-2.5">
@@ -88,6 +91,40 @@ function Notifications() {
         </div>
       )}
       <div className="mt-3"><ErrorNote error={toggle.error ?? test.error} /></div>
+    </section>
+  )
+}
+
+function Feedback() {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState("")
+  const send = useMutation({
+    mutationFn: () => api.sendFeedback(text),
+    onSuccess: () => {
+      setText("")
+      setOpen(false)
+    },
+  })
+  return (
+    <section>
+      <SectionTitle>Feedback</SectionTitle>
+      <div className="flex items-center gap-3">
+        <Button onClick={() => { send.reset(); setOpen(true) }}>Send feedback</Button>
+        <span role="status" className="text-sm text-dim">{send.isSuccess && "Sent"}</span>
+      </div>
+      <Sheet open={open} onOpenChange={setOpen} title="Send feedback">
+        <form
+          className="grid gap-3 pt-1"
+          onSubmit={e => {
+            e.preventDefault()
+            if (text.trim() && !send.isPending) send.mutate()
+          }}
+        >
+          <Textarea autoFocus rows={5} maxLength={2000} aria-label="Feedback" placeholder="What failed, or what is missing?" value={text} onChange={e => setText(e.target.value)} />
+          <ErrorNote error={send.error} />
+          <Button type="submit" variant="primary" disabled={!text.trim() || send.isPending}>Send</Button>
+        </form>
+      </Sheet>
     </section>
   )
 }

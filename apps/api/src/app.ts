@@ -4,7 +4,7 @@ import { Readable } from "node:stream"
 import path from "node:path"
 import { serveStatic } from "@hono/node-server/serve-static"
 import { id as canvasId } from "@thc/gen-ui/canvas"
-import { Hono } from "hono"
+import { Hono, type ErrorHandler } from "hono"
 import { bodyLimit } from "hono/body-limit"
 import { compress } from "hono/compress"
 import { createMiddleware } from "hono/factory"
@@ -15,6 +15,7 @@ import { contextFromMessages, createCompleter, type Completer } from "./complete
 import { personaEdit, type Config, type Persona } from "./config"
 import type { Db } from "./db"
 import { EventBus } from "./events"
+import { createFeedbackSender, feedbackInput, feedbackText } from "./feedback"
 import { HermesError, type Hermes } from "./hermes"
 import { createInbox, suggestionId, verifySignature } from "./inbox"
 import { handleMcp } from "./mcp"
@@ -59,6 +60,7 @@ export function createApp({
   const threads = createThreads(db, hermes, personas.all, config.mediaRoots, bus, voice.refreshSoon)
   const inbox = createInbox(db, hermes, threads, push, bus, settleMs)
   const runner = config.runnerSocket ? createRunnerClient(config.runnerSocket) : null
+  const sendFeedback = config.feedbackTo ? createFeedbackSender(config.feedbackTo) : null
   const suggestionCache = new Map<string, string[]>()
   const app = new Hono()
 
@@ -80,7 +82,7 @@ export function createApp({
   const limit = bodyLimit({ maxSize: 2 * 1024 * 1024 })
   const uploadLimit = bodyLimit({ maxSize: 25 * 1024 * 1024, onError: c => c.json({ error: "Files can be up to 25 MB" }, 413) })
   app.use((c, next) => (c.req.path === "/api/uploads" ? uploadLimit : limit)(c, next))
-  app.onError((err, c) => {
+  const onError: ErrorHandler = (err, c) => {
     if (err instanceof HermesError) return c.json({ error: err.message, code: err.code }, err.status as 400)
     if (err instanceof z.ZodError) return c.json({ error: err.issues[0]?.message ?? "Invalid request" }, 400)
     if (err instanceof SyntaxError) return c.json({ error: "Invalid JSON" }, 400)
@@ -88,7 +90,8 @@ export function createApp({
     if (err instanceof MemoryInvalid) return c.json({ error: err.message }, 400)
     console.error(err)
     return c.json({ error: "Something went wrong" }, 500)
-  })
+  }
+  app.onError(onError)
 
   // Machine routes: each has its own credential, and Hermes calls them over the private Docker network.
   app.get("/healthz", c => c.json({ ok: true }))
@@ -100,7 +103,7 @@ export function createApp({
   })
   app.all("/mcp", c => {
     if (!safeEqual(c.req.header("Authorization") ?? "", `Bearer ${config.mcpToken}`)) return c.json({ error: "Unauthorized" }, 401)
-    return handleMcp(c.req.raw, inbox, runner)
+    return handleMcp(c.req.raw, inbox, runner, sendFeedback)
   })
 
   const api = new Hono()
@@ -124,6 +127,7 @@ export function createApp({
       uploads: Boolean(config.uploadDir),
       complete: completer.enabled,
       runs: runner !== null,
+      feedback: sendFeedback !== null,
     }),
   )
   api.get("/personas/:id", c => {
@@ -277,13 +281,20 @@ export function createApp({
   api.post("/inbox/:id/discuss", async c => {
     const { personaId } = z.strictObject({ personaId: z.string() }).parse(await c.req.json())
     const id = c.req.param("id")
-    if (!inbox.hasIdea(id)) throw new HermesError(404, "No such idea")
+    if (!inbox.canDiscuss(id)) throw new HermesError(404, "No such inbox item")
     const thread = await threads.create(personaId)
     inbox.discuss(id, thread.id)
     return c.json({ thread }, 201)
   })
   api.post("/inbox/:id/resolve", c => {
     inbox.resolve(c.req.param("id"))
+    return c.json({ ok: true })
+  })
+
+  api.post("/feedback", async c => {
+    if (!sendFeedback) throw new HermesError(404, "Feedback is off")
+    const { text } = z.strictObject({ text: feedbackText }).parse(await c.req.json())
+    await sendFeedback({ text, from: "user" })
     return c.json({ ok: true })
   })
 
@@ -398,10 +409,18 @@ export function createApp({
   const machine = new Hono()
   for (const route of ["/healthz", "/api/webhooks/hermes", "/mcp"]) machine.all(route, c => app.fetch(c.req.raw))
 
+  /** What another person's THC may reach, on a socket of its own. */
+  const feedback = new Hono()
+  feedback.onError(onError)
+  feedback.post("/feedback", limit, async c => {
+    if (!inbox.receiveFeedback(feedbackInput.parse(await c.req.json()))) return c.json({ error: "Too much feedback today. Try again tomorrow." }, 429)
+    return c.json({ ok: true })
+  })
+
   /** Tells the user when a run has ended. */
   async function checkRuns() {
     for (const run of (await runner?.runs()) ?? []) await inbox.runEnded(run)
   }
 
-  return { app, machine, inbox, threads, voice, bus, checkRuns }
+  return { app, machine, feedback, inbox, threads, voice, bus, checkRuns }
 }
